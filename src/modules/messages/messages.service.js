@@ -327,7 +327,7 @@ export const sendMessage = async (senderId, data) => {
       }
 
       // Always send push notification so the app can save it to local DB.
-      sendPushNotification(p.userId, socketPayload);
+      if (p.userId !== senderId) sendPushNotification(p.userId, socketPayload);
       // if (p.userId !== senderId) {
       //   sendPushNotification(p.userId, socketPayload);
       // }

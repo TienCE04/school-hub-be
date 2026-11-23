@@ -50,7 +50,7 @@ export const getSubjectLessonWindows = (subject) => {
       let endsAt = atLocalTime(date, endClock);
       if (endsAt <= startsAt) endsAt = new Date(endsAt.getTime() + 24 * 60 * 60_000);
       if (localDate(endsAt) > semesterEnd) continue;
-      windows.push({ startsAt, endsAt });
+      windows.push({ week, startsAt, endsAt });
     }
   }
   return windows.sort((left, right) => left.startsAt - right.startsAt);
@@ -71,10 +71,9 @@ export const resolveSessionTiming = (startMode, rawStartsAt, durationMinutes, su
     if (startsAt) {
       const selectedLesson = getSubjectLessonWindows(subject)
         .filter((window) => window.endsAt > now)
-        .slice(0, 3)
         .find((window) => window.startsAt.getTime() === startsAt.getTime());
       if (!selectedLesson) {
-        throw badRequest("Buổi học đã chọn không nằm trong 3 buổi học sắp tới");
+        throw badRequest("Buổi học đã chọn không nằm trong lịch sắp tới của học kỳ");
       }
     }
     return { startsAt, expiresAt: semesterEnd };

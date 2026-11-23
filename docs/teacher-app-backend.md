@@ -98,7 +98,7 @@ App có thể tạo post type ASSIGNMENT qua RemoteDataRepositoryImpl.createPost
 | **POST /api/attendance/devices/register** | TEACHER | Đăng ký thiết bị phát BLE hiện tại. |
 | **GET /api/attendance/my/devices** | TEACHER | Liệt kê thiết bị của giảng viên. Có trong ApiService, nhưng chưa thấy luồng UI gọi. |
 | **DELETE /api/attendance/devices/:deviceId** | TEACHER/ADMIN | Thu hồi thiết bị; backend từ chối nếu thiết bị đang có phiên ACTIVE. App hiện chưa khai báo API này. |
-| **GET /api/attendance/classes/:classId/lesson-options?subjectId=** | TEACHER | Lấy tối đa 3 khung giờ học sắp tới để chọn phiên. |
+| **GET /api/attendance/classes/:classId/lesson-options?subjectId=&allWeeks=true** | TEACHER | Mặc định trả 3 khung giờ gần nhất; `allWeeks=true` trả các buổi học còn lại đến hết kỳ. |
 | **GET /api/attendance/classes/:classId/sessions?from=&to=** | TEACHER/ADMIN | Danh sách phiên điểm danh của lớp, có thể lọc ngày. |
 | **POST /api/attendance/classes/:classId/sessions** | TEACHER | Tạo phiên DRAFT hoặc SCHEDULED. |
 | **GET /api/attendance/sessions/:sessionId** | TEACHER/ADMIN | Chi tiết phiên và config. |
@@ -169,7 +169,9 @@ Socket.IO backend xác thực JWT ở handshake, đưa user vào room riêng và
 
 Push FCM dùng payload data-only để Android luôn chạy onMessageReceived, lưu một NotificationEntity xuống Room rồi mới hiện OS notification nếu màn hình hiện tại không bị NotificationState suppress và app có quyền thông báo. Khi role là TEACHER, notification intent mở TeacherActivity. Backend lưu FCM token theo user, gửi tới thiết bị và xóa token Firebase báo không còn hợp lệ.
 
-Backend có job quét phiên điểm danh mỗi 30 giây. Khi reminderAt nằm trong 15 phút tiếp theo, phiên chưa gửi reminder và claim không bị giữ bởi worker khác, hệ thống gửi thông báo “Sắp đến giờ điểm danh” cho giảng viên tạo phiên cùng sinh viên ACTIVE của lớp. reminderClaimedAt/reminderSentAt giúp chống gửi trùng và có thể thử lại nếu gửi lỗi. Đây là notification cụ thể có người nhận là giảng viên.
+Nhắc giờ điểm danh và giờ bắt đầu buổi học được lên lịch cục bộ bằng WorkManager trên từng thiết bị sau khi app đồng bộ API. `GET /api/attendance/my/reminder-schedule` chỉ trả các phiên SCHEDULED do giảng viên hiện tại tạo, có cấu hình nhắc; app báo giảng viên trước giờ bắt đầu phiên theo `teacherReminderMinutes`. `GET /api/attendance/my/class-reminder-schedule` trả các buổi học còn lại của những môn người dùng tham gia đến hết học kỳ; cài đặt chung trong app chọn nhắc trước giờ bắt đầu buổi học 15/20/25/30 phút cho giảng viên và sinh viên. Backend không gửi FCM để nhắc giờ; app tự đặt lịch trên thiết bị.
+
+Khi tạo phiên SCHEDULED, backend gửi FCM data push chứa cấu hình đã lưu tới sinh viên ACTIVE của lớp. App lưu cấu hình vào Room khi nhận FCM và đồng bộ lại `GET /api/attendance/my/session-configs` mỗi lần vào foreground để bù trường hợp FCM bị lỡ. `startDueAttendanceSessions` trong server chỉ tự mở phiên đúng giờ; đây là vòng đời điểm danh, không phải service gửi nhắc.
 
 Thông báo bài tập/bài đăng được phát qua socket và FCM từ service tạo nội dung. Thông báo join request hiện chỉ có socket event phía backend, không thấy đường FCM tương ứng. Backend không có endpoint inbox thông báo chung trong các route đã rà soát; FCM notification được lưu local trên thiết bị.
 
@@ -588,18 +590,27 @@ clientDeviceId dài 8–128 ký tự và chỉ nhận chữ/số hoặc . _ : -.
       "createdAt": "2026-11-12T..."
     }
 
-#### GET /api/attendance/classes/:classId/lesson-options?subjectId=<id>
+#### GET /api/attendance/classes/:classId/lesson-options?subjectId=<id>&allWeeks=true
 
 Không có body. Response là array các lesson window:
 
     [
       {
+        "week": 12,
         "startsAt": "2026-11-19T00:00:00.000Z",
         "endsAt": "2026-11-19T13:00:00.000Z"
       }
     ]
 
-Backend trả tối đa 3 buổi tương lai theo timezone Asia/Ho_Chi_Minh và khung tuần của semester.
+Mặc định backend trả tối đa 3 buổi tương lai. Với `allWeeks=true`, trả mọi buổi học còn lại đến hết học kỳ, kèm số tuần học, theo timezone Asia/Ho_Chi_Minh và `semester.weekRanges`.
+
+#### GET /api/attendance/my/reminder-schedule và GET /api/attendance/my/class-reminder-schedule
+
+Không có body. `reminder-schedule` chỉ trả các phiên SCHEDULED do giảng viên hiện tại tạo và có `reminderMinutes` bằng 5, 10, 15 hoặc 20; sinh viên nhận array rỗng. `class-reminder-schedule` trả các buổi học tương lai đến hết học kỳ của môn có classId mà người dùng là thành viên, gồm `occurrenceId`, `subjectId`, `classId`, `classCode`, `subjectName`, `startsAt`. App dùng các response này để đặt thông báo cục bộ trên thiết bị.
+
+#### GET /api/attendance/my/session-configs
+
+Không có body. Trả cấu hình đầy đủ của các phiên SCHEDULED và ACTIVE còn hạn mà giảng viên tạo hoặc sinh viên thuộc lớp/participant. App gọi khi vào foreground và lưu cấu hình vào Room. Backend cũng gửi cùng dữ liệu qua FCM data push khi tạo phiên SCHEDULED để sinh viên nhận cập nhật ngay.
 
 #### POST /api/attendance/classes/:classId/sessions
 
@@ -619,11 +630,15 @@ Request thực tế từ app:
         "allowManualReview": true,
         "bleMinScanCount": 3,
         "bleScanDurationSeconds": 8,
-        "durationMinutes": 15
+        "durationMinutes": 15,
+        "notifyTeacherBefore": true,
+        "teacherReminderMinutes": 10
       }
     }
 
 startMode nhận MANUAL/SCHEDULED. SCHEDULED cần startsAt hợp lệ, cách hiện tại ít nhất 5 phút và thuộc buổi học. durationMinutes nhận 15 hoặc 20. MANUAL cho phép startsAt null. Backend hỗ trợ maxAttemptSeconds nhưng DTO app hiện không gửi nên mặc định 90; allowOfflineAttempt hiện bị server ép false.
+
+Với phiên SCHEDULED, app cho giảng viên bật/tắt lời nhắc trước giờ điểm danh và chọn 5/10/15/20 phút. `notifyTeacherBefore=false` lưu `teacherReminderMinutes=null`; khi bật, backend chỉ chấp nhận các mốc trên. Cấu hình này chỉ điều khiển lời nhắc trên thiết bị giảng viên.
 
 Response 201 là TeacherAttendanceSessionDto:
 
@@ -650,7 +665,8 @@ Response 201 là TeacherAttendanceSessionDto:
         "allowManualReview": true,
         "bleMinScanCount": 3,
         "bleScanDurationSeconds": 8,
-        "durationMinutes": 15
+        "durationMinutes": 15,
+        "teacherReminderMinutes": 10
       },
       "participantCount": 0,
       "countCheckIn": 0
@@ -681,7 +697,7 @@ Response là object session, có teacherName và summary:
       "endedAt": null,
       "status": "ACTIVE",
       "device": { "id": 3, "name": "Điện thoại giảng viên", "type": "TEACHER_PHONE", "status": "ACTIVE", "lastSeenAt": null },
-      "config": { "requireBle": true, "requireFace": true, "faceLivenessRequired": true, "allowLate": true, "lateAfterMinutes": 5, "allowManualReview": true, "bleMinScanCount": 3, "bleScanDurationSeconds": 8, "durationMinutes": 15 },
+      "config": { "requireBle": true, "requireFace": true, "faceLivenessRequired": true, "allowLate": true, "lateAfterMinutes": 5, "allowManualReview": true, "bleMinScanCount": 3, "bleScanDurationSeconds": 8, "durationMinutes": 15, "teacherReminderMinutes": 10 },
       "participantCount": 5,
       "summary": { "PENDING": 2, "PRESENT": 2, "LATE": 1, "ABSENT": 0, "REVIEW": 0, "REJECTED": 0, "EXCUSED": 0 }
     }

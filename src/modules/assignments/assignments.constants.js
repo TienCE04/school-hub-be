@@ -11,15 +11,15 @@ export const ASSIGNMENT_NOTIFICATION_KINDS = Object.freeze({
 
 export const ASSIGNMENT_NOTIFICATION_MESSAGES = Object.freeze({
   NEW_ASSIGNMENT: ({ assignmentTitle }) => ({
-    title: "New Assignment",
-    content: `New assignment: ${assignmentTitle}`,
+    title: "Bài tập mới",
+    content: `Bài tập: ${assignmentTitle}`,
   }),
   SUBMISSION_CREATED: ({ studentName, assignmentTitle }) => ({
-    title: "New Submission",
-    content: `${studentName} submitted: ${assignmentTitle}`,
+    title: "Bài nộp mới",
+    content: `${studentName} đã nộp bài: ${assignmentTitle}`,
   }),
   SUBMISSION_GRADED: ({ assignmentTitle }) => ({
-    title: "Assignment Graded",
-    content: `Your submission for ${assignmentTitle} has been graded`,
+    title: "Bài tập đã được chấm điểm",
+    content: `Bài nộp của bạn cho ${assignmentTitle} đã được chấm điểm.`,
   }),
 });

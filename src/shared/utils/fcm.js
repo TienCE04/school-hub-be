@@ -13,77 +13,76 @@ const copyScalarFields = (source, target, fields) => {
 /**
  * Maps the generic socket payload to the flat data map expected by Android app
  */
-const mapPayloadToAndroidData = async (payload) => {
-  const data = {
-    notificationId: Date.now().toString(),
-    createdAt: Date.now().toString()
-  };
-
-  if (payload.type === 'chat' && ['new_message', 'message_received'].includes(payload.event) && payload.data) {
-    data.type = NOTIFICATION_CATEGORIES.MESSAGE;
-    data.title = payload.data.sender?.name || "New Message";
-    data.content = payload.data.content || "You received a new message";
-    data.avatar = payload.data.sender?.avatar || "";
-    if (payload.data.conversationId) data.conversationId = payload.data.conversationId.toString();
-  } else if (payload.type === 'post' && payload.data) {
-    data.type = NOTIFICATION_CATEGORIES.POST;
-    data.title = "New Post";
-    data.content = "A new post was added to your class";
-    if (payload.data.postId) data.postId = payload.data.postId.toString();
-    
-    if (payload.data.classCode) {
-      data.classCode = payload.data.classCode;
-    } else {
-      const classId = payload.data.groupId || payload.data.classId;
-      if (classId) {
-        const classObj = await prisma.class.findUnique({ where: { id: Number(classId) } });
-        if (classObj) data.classCode = classObj.code;
-      }
-    }
-  } else if (payload.type === SOCKET_PAYLOAD_TYPES.ASSIGNMENT && payload.data) {
-    data.type = NOTIFICATION_CATEGORIES.ASSIGNMENT;
-    data.title = payload.data.title || "New Assignment";
-    data.content = payload.data.content || "A new assignment was posted in your class";
-    if (payload.data.assignmentId) data.assignmentId = payload.data.assignmentId.toString();
-    
-    // Fetch classCode
-    const classId = payload.data.groupId || payload.data.classId;
-    if (classId) {
-      const classObj = await prisma.class.findUnique({ where: { id: Number(classId) } });
-      if (classObj) data.classCode = classObj.code;
-    }
-  } else if (payload.type === SOCKET_PAYLOAD_TYPES.NOTIFICATION && payload.data) {
-    data.type = payload.data.notificationType || NOTIFICATION_CATEGORIES.UNIVERSITY;
-    data.title = payload.data.title || "New Notification";
-    data.content = payload.data.content || "";
-
-    copyScalarFields(payload.data, data, [
-      "assignmentId",
-      "submissionId",
-      "postId",
-      "classId",
-      "classCode",
-      "sessionId",
-      "startsAt",
-      "reminderAt",
-      "notificationKind",
-      "grade",
+export const mapPayloadToAndroidData = async (payload) => {
+  const body = payload.data || {};
+  const now = Date.now();
+  const data = { createdAt: body.createdAt || payload.createdAt || now };
+  if (payload.type === "attendance_config" && payload.event === "session_config_changed") {
+    const config = body.config || {};
+    Object.assign(data, {
+      notificationId: body.notificationId || `attendance-config:${body.sessionId}:${body.updatedAt || now}`,
+      type: NOTIFICATION_CATEGORIES.ATTENDANCE,
+      notificationKind: "SESSION_CONFIG_UPDATED",
+      title: body.title || "",
+      content: body.content || "",
+      createdAt: body.updatedAt || data.createdAt,
+    });
+    copyScalarFields(body, data, [
+      "sessionId", "sessionCode", "sessionStatus", "classId", "className", "classCode",
+      "subjectId", "subjectName", "startsAt", "expiresAt", "updatedAt",
     ]);
-  } else {
-    data.type = NOTIFICATION_CATEGORIES.UNIVERSITY;
-    data.title = "Notification";
-    data.content = "";
-  }
-
-  // Ensure all values are strings! FCM doesn't allow nested objects or non-string values
-  Object.keys(data).forEach(key => {
-    if (data[key] !== null && data[key] !== undefined) {
-      data[key] = String(data[key]);
-    } else {
-      delete data[key];
+    copyScalarFields(config, data, [
+      "requireBle", "requireFace", "faceLivenessRequired", "allowLate", "allowManualReview",
+      "allowOfflineAttempt", "lateAfterMinutes", "maxAttemptSeconds", "bleRssiThreshold",
+      "bleMinScanCount", "bleScanDurationSeconds", "durationMinutes", "teacherReminderMinutes",
+      "faceSimilarityThreshold", "faceLivenessChallengeSeconds",
+    ]);
+    data.configUpdatedAt = body.updatedAt || now;
+  } else if (payload.type === "chat" && ["new_message", "message_received"].includes(payload.event)) {
+    Object.assign(data, {
+      notificationId: `message:${body.id}`, type: NOTIFICATION_CATEGORIES.MESSAGE,
+      title: body.sender?.name || "Tin nhắn mới",
+      content: body.content?.trim() || "Đã gửi tệp đính kèm",
+      avatar: body.sender?.avatar || "", senderId: body.senderId,
+      conversationId: body.conversationId,
+    });
+  } else if (["post", "assignment"].includes(payload.type) && ["post_created", "assignment_created"].includes(payload.event)) {
+    const assignment = payload.type === "assignment";
+    Object.assign(data, {
+      notificationId: `${payload.type}:${assignment ? body.assignmentId : body.postId}`,
+      type: assignment ? NOTIFICATION_CATEGORIES.ASSIGNMENT : NOTIFICATION_CATEGORIES.POST,
+      title: body.title || (assignment ? "Bài tập mới" : "Bài đăng mới"),
+      content: body.content || body.preview || (assignment ? "Mở để xem nội dung và hạn nộp bài tập." : "Mở để xem nội dung bài đăng."),
+      avatar: body.avatar || "",
+    });
+    copyScalarFields(body, data, ["postId", "assignmentId", "classCode", "classId", "authorId"]);
+    if (!data.classCode && body.classId) {
+      const cls = await prisma.class.findUnique({ where: { id: Number(body.classId) }, select: { code: true } });
+      data.classCode = cls?.code || "";
     }
-  });
-
+  } else if (payload.type === SOCKET_PAYLOAD_TYPES.NOTIFICATION) {
+    Object.assign(data, {
+      notificationId: body.id || body.notificationId || `notification:${now}`,
+      type: body.notificationType || NOTIFICATION_CATEGORIES.UNIVERSITY,
+      title: body.title || "Thông báo mới", content: body.content || "Mở để xem chi tiết.",
+    });
+    copyScalarFields(body, data, ["assignmentId", "submissionId", "postId", "classId", "classCode", "sessionId", "notificationKind", "grade"]);
+  } else {
+    return null; // Edits, receipts and invalidations are not user notifications.
+  }
+  if (data.grade !== undefined && data.grade !== null) data.content += `\nĐiểm: ${data.grade}`;
+  if (data.classCode && !String(data.content).includes(data.classCode)) data.content = `${data.classCode} · ${data.content}`;
+  for (const key of Object.keys(data)) {
+    if (data[key] === null || data[key] === undefined) delete data[key];
+    else data[key] = String(data[key]);
+  }
+  delete data.grade;
+  data.title = data.title.slice(0, 160);
+  data.content = data.content.slice(0, 1400);
+  // Keep UTF-8 Vietnamese text within FCM's data message size budget.
+  while (Buffer.byteLength(JSON.stringify(data), "utf8") > 3500 && data.content.length > 64) {
+    data.content = data.content.slice(0, -64);
+  }
   return data;
 };
 
@@ -114,19 +113,21 @@ export const sendPushNotification = async (userId, payload) => {
 
     // Build the data payload required by the Android app
     const fcmData = await mapPayloadToAndroidData(payload);
+    if (!fcmData) return;
 
     const message = {
       data: fcmData,
+      android: { priority: "high" },
       tokens: tokens, // Multicast message
     };
 
-    // Note: We deliberately omit the "notification" block here. 
-    // Sending only "data" ensures that Android's onMessageReceived is ALWAYS triggered
-    // even when the app is in the background, allowing the app to save the notification to the local DB.
+    // Note: We deliberately omit the "notification" block here.
+    // Data-only messages let Android persist notifications and build the same UI
+    // in foreground and background when FCM delivers the message.
 
     // Send the message
     const response = await admin.messaging().sendEachForMulticast(message);
-    
+
     // Clean up invalid tokens (e.g. uninstalled app)
     const invalidTokens = [];
     response.responses.forEach((resp, idx) => {
@@ -174,11 +175,13 @@ export const sendPushNotificationToUsers = async (userIds, payload) => {
     const tokens = deviceTokens.map(dt => dt.token);
 
     const fcmData = await mapPayloadToAndroidData(payload);
+    if (!fcmData) return true;
     const invalidTokens = [];
     for (let offset = 0; offset < tokens.length; offset += 500) {
       const tokenBatch = tokens.slice(offset, offset + 500);
       const response = await admin.messaging().sendEachForMulticast({
         data: fcmData,
+        android: { priority: "high" },
         tokens: tokenBatch,
       });
 

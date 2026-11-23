@@ -155,6 +155,11 @@ export const createPost = async (data, user) => {
         assignmentId: isAssignment ? post.id.toString() : undefined,
         classId: classExists.id.toString(),
         classCode: classExists.code,
+        title: post.title,
+        content: `${classExists.code} · ${post.content || (isAssignment ? "Mở để xem bài tập và hạn nộp." : "Mở để xem bài đăng.")}`,
+        authorId: user.id.toString(),
+        avatar: post.author?.avatar || "",
+        createdAt: post.createdAt,
         action: "created",
         type: isAssignment ? "NEW_ASSIGNMENT" : "NEW_POST"
     });
@@ -164,7 +169,7 @@ export const createPost = async (data, user) => {
     // Send FCM to all members
     const members = await prisma.classMember.findMany({ where: { classId: classExists.id } });
     // const userIds = members.filter(m => m.userId !== user.id).map(m => m.userId);
-    const userIds = members.map(m => m.userId);
+    const userIds = members.filter(m => m.userId !== user.id).map(m => m.userId);
     if (userIds.length > 0) {
       sendPushNotificationToUsers(userIds, payload);
     }

@@ -1,5 +1,5 @@
 import prisma from "../../config/prisma.js";
-import { notifyAttendanceRecordsChanged, invalidateReminderSchedule } from "./attendance.realtime.js";
+import { notifyAttendanceRecordsChanged, invalidateReminderSchedule, notifyAttendanceOpened } from "./attendance.realtime.js";
 import { hashToken } from "../../shared/utils/hash.js";
 import { findSubjectLessonWindow } from "./attendance.session-timing.js";
 import { assertNoActiveAttendanceSession, lockAttendanceSessionScope } from "./attendance.active-session-guard.js";
@@ -194,7 +194,8 @@ export const startTeacherSession = async (user, rawSessionId) => {
     };
   });
 
-  if (result.wasScheduled) invalidateReminderSchedule(result.classId, result.teacherId);
+  invalidateReminderSchedule(result.classId, result.teacherId);
+  await notifyAttendanceOpened(result.sessionId);
   return {
     sessionId: result.sessionId,
     status: "ACTIVE",

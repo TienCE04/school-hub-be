@@ -6,6 +6,8 @@ import { authorize } from "../../shared/middleware/role.middleware.js";
 const router = express.Router();
 
 router.get("/my/reminder-schedule", authenticate, authorize(["TEACHER", "STUDENT"]), controller.getReminderSchedule);
+router.get("/my/class-reminder-schedule", authenticate, authorize(["TEACHER", "STUDENT"]), controller.getClassReminderSchedule);
+router.get("/my/session-configs", authenticate, authorize(["TEACHER", "STUDENT"]), controller.getMySessionConfigs);
 router.get("/my/sessions", authenticate, authorize(["STUDENT"]), controller.getMySessions);
 router.get("/my/sessions/:sessionId", authenticate, authorize(["STUDENT"]), controller.getMySessionDetail);
 router.get("/my/face-profile", authenticate, authorize(["STUDENT"]), controller.getMyFaceProfile);

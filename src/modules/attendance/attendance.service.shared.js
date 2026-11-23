@@ -113,6 +113,7 @@ export const toTeacherSessionDto = (session) => ({
     bleMinScanCount: session.config.bleMinScanCount,
     bleScanDurationSeconds: session.config.bleScanDurationSeconds,
     durationMinutes: session.config.durationMinutes,
+    teacherReminderMinutes: session.config.teacherReminderMinutes,
   } : null,
   participantCount: session._count?.participants ?? session.participantCount ?? 0,
   countCheckIn: session.countCheckIn ?? 0,

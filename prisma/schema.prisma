@@ -407,6 +407,7 @@ model AttendanceSessionConfig {
   bleMinScanCount              Int               @default(1)
   bleScanDurationSeconds       Int               @default(10)
   durationMinutes              Int               @default(15)
+  teacherReminderMinutes       Int?              @default(10)
   faceSimilarityThreshold      Float?
   faceLivenessChallengeSeconds Int               @default(30)
   bleTokenHash                 String?

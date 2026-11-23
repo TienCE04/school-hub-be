@@ -30,6 +30,22 @@ export const getReminderSchedule = async (req, res) => {
   }
 };
 
+export const getClassReminderSchedule = async (req, res) => {
+  try {
+    return res.json(await service.getClassReminderSchedule(req.user));
+  } catch (error) {
+    return sendError(res, error);
+  }
+};
+
+export const getMySessionConfigs = async (req, res) => {
+  try {
+    return res.json(await service.getMySessionConfigs(req.user));
+  } catch (error) {
+    return sendError(res, error);
+  }
+};
+
 export const createStudentRelayBeacon = async (req, res) => {
   try {
     return res.status(201).json(await relayService.createStudentRelayBeacon(req.user.id, req.params.sessionId));
@@ -94,7 +110,10 @@ export const getTeacherClassSessions = async (req, res) => {
 export const createTeacherSession = async (req, res) => {
   try {
     const session = await service.createTeacherSession(req.user, req.params.classId, req.body);
-    if (session.status === "SCHEDULED") invalidateReminderSchedule(session.classId, req.user.id);
+    if (session.status === "SCHEDULED") {
+      invalidateReminderSchedule(session.classId, req.user.id);
+      await service.notifyAttendanceSessionConfigChanged(session.sessionId);
+    }
     return res.status(201).json(session);
   } catch (error) {
     return sendError(res, error);
@@ -107,6 +126,7 @@ export const getTeacherUpcomingLessonOptions = async (req, res) => {
       req.user,
       req.params.classId,
       req.query.subjectId,
+      req.query.allWeeks === "true",
     );
     return res.status(200).json(options);
   } catch (error) {

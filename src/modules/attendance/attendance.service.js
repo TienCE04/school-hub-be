@@ -21,4 +21,5 @@ export {
   finalizeExpiredAttendanceSessions,
   startDueAttendanceSessions,
 } from "./attendance.session-lifecycle.service.js";
-export { getReminderSchedule } from "./attendance.reminder.service.js";
+export { getReminderSchedule, getClassReminderSchedule, getMySessionConfigs } from "./attendance.reminder.service.js";
+export { notifyAttendanceSessionConfigChanged } from "./attendance.realtime.js";

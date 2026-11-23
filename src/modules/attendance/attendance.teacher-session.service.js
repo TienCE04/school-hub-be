@@ -31,6 +31,10 @@ export const createTeacherSession = async (user, rawClassId, body = {}) => {
   const faceLivenessRequired = optionalBoolean("faceLivenessRequired", true);
   const allowLate = optionalBoolean("allowLate", true);
   const allowManualReview = optionalBoolean("allowManualReview", true);
+  const notifyTeacherBefore = optionalBoolean("notifyTeacherBefore", true);
+  const teacherReminderMinutes = config.teacherReminderMinutes === undefined
+    ? 10
+    : Number(config.teacherReminderMinutes);
   const lateAfterMinutes = config.lateAfterMinutes === undefined ? 5 : Number(config.lateAfterMinutes);
   const bleMinScanCount = config.bleMinScanCount === undefined ? 3 : Number(config.bleMinScanCount);
   const bleScanDurationSeconds = config.bleScanDurationSeconds === undefined
@@ -53,6 +57,9 @@ export const createTeacherSession = async (user, rawClassId, body = {}) => {
   }
   if (![15, 20].includes(durationMinutes)) {
     throw badRequest("durationMinutes must be 15 or 20");
+  }
+  if (notifyTeacherBefore && ![5, 10, 15, 20].includes(teacherReminderMinutes)) {
+    throw badRequest("teacherReminderMinutes must be 5, 10, 15, or 20");
   }
 
   const classRow = await prisma.class.findUnique({ where: { id: classId }, select: { id: true } });
@@ -119,6 +126,7 @@ export const createTeacherSession = async (user, rawClassId, body = {}) => {
             bleMinScanCount,
             bleScanDurationSeconds,
             durationMinutes,
+            teacherReminderMinutes: notifyTeacherBefore ? teacherReminderMinutes : null,
           },
         },
       },
@@ -144,7 +152,7 @@ export const createTeacherSession = async (user, rawClassId, body = {}) => {
   return toTeacherSessionDto(created);
 };
 
-export const getTeacherUpcomingLessonOptions = async (user, rawClassId, rawSubjectId) => {
+export const getTeacherUpcomingLessonOptions = async (user, rawClassId, rawSubjectId, allWeeks = false) => {
   const classId = parseRequiredId(rawClassId, "classId");
   const subjectId = parseRequiredId(rawSubjectId, "subjectId");
   const classRow = await prisma.class.findUnique({ where: { id: classId }, select: { id: true } });
@@ -167,10 +175,13 @@ export const getTeacherUpcomingLessonOptions = async (user, rawClassId, rawSubje
   }
 
   const now = new Date();
-  return getSubjectLessonWindows(subject)
-    .filter((window) => window.endsAt > now)
-    .slice(0, 3)
-    .map((window) => ({ startsAt: window.startsAt.toISOString(), endsAt: window.endsAt.toISOString() }));
+  const upcoming = getSubjectLessonWindows(subject).filter((window) => window.endsAt > now);
+  return (allWeeks ? upcoming : upcoming.slice(0, 3))
+    .map((window) => ({
+      week: window.week,
+      startsAt: window.startsAt.toISOString(),
+      endsAt: window.endsAt.toISOString(),
+    }));
 };
 
 export const getTeacherClassSessions = async (user, rawClassId, query = {}) => {

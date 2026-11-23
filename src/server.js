@@ -32,6 +32,8 @@ async function startServer() {
     // Initialize Firebase Admin
     initFirebase();
 
+    // User-facing reminder notifications are scheduled locally by the Android app.
+    // This timer only starts attendance sessions at their scheduled time.
     let startingScheduledSessions = false;
     const startScheduledSessions = async () => {
       if (startingScheduledSessions) return;
