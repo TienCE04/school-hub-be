@@ -7,7 +7,7 @@ export const getMyProfile = async (req, res) => {
     const result = await service.getProfile(userId);
     res.json(result);
   } catch (e) {
-    res.status(400).json({ message: e.message });
+    res.status(e.statusCode || 400).json({ message: e.message });
   }
 };
 
@@ -18,6 +18,6 @@ export const updateMyProfile = async (req, res) => {
     const result = await service.updateProfile(userId, data);
     res.json(result);
   } catch (e) {
-    res.status(400).json({ message: e.message });
+    res.status(e.statusCode || 400).json({ message: e.message });
   }
 };
