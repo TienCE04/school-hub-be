@@ -10,6 +10,9 @@
     "prestart": "prisma generate",
     "start": "node src/server.js",
     "build": "prisma generate",
+    "seed:demo": "node seed_demo.js",
+    "seed:demo:export": "node scripts/export-demo-seed.mjs",
+    "seed:demo:check": "node seed_demo.js --check",
     "test:attendance": "node --test test/attendance.e2e.test.js"
   },
   "repository": {

@@ -11,3 +11,70 @@
 Nếu điện thoại không kết nối được, kiểm tra Windows Firewall cho phép Node.js nhận kết nối trên cổng TCP 3000 trong mạng Private. Không mở cổng này ra Internet.
 
 Sao chép `.env.example` thành `.env` và điền các biến môi trường cần thiết. `HOST=0.0.0.0` và `PORT=3000` là cấu hình mặc định cho truy cập qua Wi-Fi.
+
+## Seed demo từ database hiện tại
+
+`seed_demo.js` đọc dữ liệu từ `prisma/seed-data/demo.snapshot.json`. Snapshot được
+đọc từ database ngày 28/11/2026, gồm 7 tài khoản, 6 lớp, 6 môn học, 7 phiên điểm
+danh và 15 bản ghi điểm danh, cùng các thành viên, bài đăng, bình luận và lịch sử
+liên quan. Học kỳ `2026.1` bắt đầu ngày 01/11/2026 và kết thúc ngày 08/02/2027 lúc
+23:59 (giờ Việt Nam), có 14 tuần. ID và thời gian gốc được giữ nguyên; timestamp
+trong JSON dùng UTC, nên `2027-02-08 16:59:00` tương ứng `23:59` tại Việt Nam.
+
+Kiểm tra nội dung snapshot mà không kết nối database:
+
+```powershell
+npm run seed:demo:check
+```
+
+Để xuất lại dữ liệu từ database đang được cấu hình trong `DATABASE_URL`:
+
+```powershell
+npm run seed:demo:export
+```
+
+Lệnh export chỉ đọc database và thay thế file snapshot. Export dùng một
+transaction REPEATABLE READ để dữ liệu giữa các bảng nhất quán. Mật khẩu gốc,
+refresh token và FCM token không được lưu vào snapshot.
+Snapshot bao gồm cả 3 mẫu khuôn mặt **đã mã hóa** của 1 hồ sơ, giữ nguyên ID,
+model, trạng thái đăng ký, thông tin đồng ý và thời hạn lưu trữ trong database.
+Các tài khoản khi seed sẽ dùng mật khẩu demo;
+challenge được đánh dấu đã sử dụng, secret thiết bị và tọa độ chính xác được xóa
+khỏi bản demo. Kết quả điểm danh lịch sử và quan hệ giữa các bản ghi được giữ.
+
+Để sử dụng lại các mẫu khuôn mặt, `ATTENDANCE_FACE_ENCRYPTION_KEY_BASE64` trong
+`.env` hoặc Environment của Render phải giữ **đúng giá trị đã dùng trên database
+nguồn**. Snapshot chỉ chứa fingerprint của khóa, không chứa khóa hoặc vector
+khuôn mặt ở dạng rõ. Export và seed đều kiểm tra giải mã; seed dừng trước khi thay
+thế dữ liệu nếu khóa thiếu hoặc không khớp. Khi dựng lại database, cần giữ lại cấu
+hình khóa này.
+
+Để khôi phục snapshot vào **database demo** tên `school_hub_db`, trước hết áp dụng
+schema và migration cần thiết, kiểm tra lại `DATABASE_URL`, rồi chạy:
+
+```powershell
+$env:SCHOOL_HUB_RESET_CONFIRM = 'school_hub_db'
+try {
+    npm run seed:demo
+} finally {
+    Remove-Item Env:SCHOOL_HUB_RESET_CONFIRM
+}
+```
+
+**Lệnh seed thay thế toàn bộ dữ liệu ứng dụng trong database đích.** Bảng
+`_prisma_migrations` được giữ nguyên. Seed kiểm tra tên database, bảng và cột trước
+khi ghi, thực hiện trong transaction và cập nhật sequence để ID mới không trùng
+ID đã khôi phục. Không chạy seed chỉ để cập nhật học kỳ trên database đang dùng;
+migration `20261128120000_extend_2026_1_semester_two_weeks` dành cho thay đổi đó.
+
+Mật khẩu mặc định của 7 tài khoản là `SchoolHub@2026`; có thể đặt
+`SCHOOL_HUB_DEMO_PASSWORD` để dùng mật khẩu demo khác. Nếu database demo có tên
+khác (ví dụ trên Render), đặt cả `SCHOOL_HUB_SEED_DATABASE` và
+`SCHOOL_HUB_RESET_CONFIRM` bằng đúng tên database đích; `DATABASE_URL` phải trỏ
+tới database đó.
+
+Kiểm tra khôi phục seed trên PostgreSQL tạm trong bộ nhớ, không dùng database thật:
+
+```powershell
+node --test test/seed-demo.test.js
+```

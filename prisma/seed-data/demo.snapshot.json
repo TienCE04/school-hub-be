@@ -1,0 +1,3244 @@
+{
+  "formatVersion": 1,
+  "exportedAt": "2026-11-28T01:32:38.823Z",
+  "source": {
+    "database": "school_hub_db",
+    "schema": "public"
+  },
+  "timestampConvention": "UTC for PostgreSQL timestamp without time zone; date-only values unchanged",
+  "faceEncryption": {
+    "algorithm": "A256GCM",
+    "keyVersion": "v1",
+    "keySha256": "e9c4f98642659cd83a34463f4bd02b0ba62530a766fda2f87297a27a757baa6e"
+  },
+  "demoChanges": [
+    "User passwords are replaced at seed time with SCHOOL_HUB_DEMO_PASSWORD (default SchoolHub@2026).",
+    "RefreshToken and DeviceToken rows are excluded.",
+    "FaceProfile and encrypted FaceEmbeddingSample rows are preserved; the source ATTENDANCE_FACE_ENCRYPTION_KEY_BASE64 is required separately.",
+    "Device secrets, BLE token hashes, face evidence URLs and precise locations are cleared.",
+    "Challenges are replaced with consumed demo challenges; credential fields in audit metadata are cleared."
+  ],
+  "tables": {
+    "Attachment": {
+      "sourceCount": 1,
+      "columns": [
+        "id",
+        "name",
+        "url",
+        "mimeType",
+        "size",
+        "postId",
+        "commentId",
+        "submissionId",
+        "messageId"
+      ],
+      "dependsOn": [
+        "Comment",
+        "Message",
+        "Post",
+        "Submission"
+      ],
+      "rows": [
+        {
+          "id": 1,
+          "name": "e6a428df-c000-4196-86c9-fc22eaa47eeb-1_all_44.jpg",
+          "url": "https://res.cloudinary.com/dmcqeo796/image/upload/v1795626077/school-hub-attachments/qqgdi6arnogmkxxlxlqk.jpg",
+          "mimeType": "image/jpeg",
+          "size": 509123,
+          "postId": 2,
+          "commentId": null,
+          "submissionId": null,
+          "messageId": null
+        }
+      ]
+    },
+    "AttendanceAttempt": {
+      "sourceCount": 4,
+      "columns": [
+        "id",
+        "recordId",
+        "clientAttemptId",
+        "status",
+        "source",
+        "clientDeviceId",
+        "clientRecordedAt",
+        "initiatedAt",
+        "submittedAt",
+        "serverReceivedAt",
+        "latitude",
+        "longitude",
+        "locationAccuracyM",
+        "networkType",
+        "errorCode",
+        "errorMessage",
+        "createdAt",
+        "updatedAt"
+      ],
+      "dependsOn": [
+        "AttendanceRecord"
+      ],
+      "rows": [
+        {
+          "id": 1,
+          "recordId": 1,
+          "clientAttemptId": "DEMO-ATTEMPT-DEMO-ATT-20261102-WEB-SV2026001",
+          "status": "VERIFIED",
+          "source": "ONLINE",
+          "clientDeviceId": "DEMO-STUDENT-DEVICE-SV2026001",
+          "clientRecordedAt": "2026-11-02 01:32:00",
+          "initiatedAt": "2026-11-02 01:31:30",
+          "submittedAt": "2026-11-02 01:32:00",
+          "serverReceivedAt": "2026-11-02 01:32:00",
+          "latitude": null,
+          "longitude": null,
+          "locationAccuracyM": null,
+          "networkType": "WIFI",
+          "errorCode": null,
+          "errorMessage": null,
+          "createdAt": "2026-11-02 01:31:30",
+          "updatedAt": "2026-11-02 01:32:00"
+        },
+        {
+          "id": 2,
+          "recordId": 2,
+          "clientAttemptId": "DEMO-ATTEMPT-DEMO-ATT-20261102-WEB-SV2026002",
+          "status": "VERIFIED",
+          "source": "ONLINE",
+          "clientDeviceId": "DEMO-STUDENT-DEVICE-SV2026002",
+          "clientRecordedAt": "2026-11-02 01:34:00",
+          "initiatedAt": "2026-11-02 01:33:30",
+          "submittedAt": "2026-11-02 01:34:00",
+          "serverReceivedAt": "2026-11-02 01:34:00",
+          "latitude": null,
+          "longitude": null,
+          "locationAccuracyM": null,
+          "networkType": "WIFI",
+          "errorCode": null,
+          "errorMessage": null,
+          "createdAt": "2026-11-02 01:33:30",
+          "updatedAt": "2026-11-02 01:34:00"
+        },
+        {
+          "id": 3,
+          "recordId": 3,
+          "clientAttemptId": "DEMO-ATTEMPT-DEMO-ATT-20261102-WEB-SV2026003",
+          "status": "VERIFIED",
+          "source": "ONLINE",
+          "clientDeviceId": "DEMO-STUDENT-DEVICE-SV2026003",
+          "clientRecordedAt": "2026-11-02 01:35:00",
+          "initiatedAt": "2026-11-02 01:34:30",
+          "submittedAt": "2026-11-02 01:35:00",
+          "serverReceivedAt": "2026-11-02 01:35:00",
+          "latitude": null,
+          "longitude": null,
+          "locationAccuracyM": null,
+          "networkType": "WIFI",
+          "errorCode": null,
+          "errorMessage": null,
+          "createdAt": "2026-11-02 01:34:30",
+          "updatedAt": "2026-11-02 01:35:00"
+        },
+        {
+          "id": 4,
+          "recordId": 4,
+          "clientAttemptId": "DEMO-ATTEMPT-DEMO-ATT-20261102-WEB-SV2026004",
+          "status": "VERIFIED",
+          "source": "ONLINE",
+          "clientDeviceId": "DEMO-STUDENT-DEVICE-SV2026004",
+          "clientRecordedAt": "2026-11-02 01:38:00",
+          "initiatedAt": "2026-11-02 01:37:30",
+          "submittedAt": "2026-11-02 01:38:00",
+          "serverReceivedAt": "2026-11-02 01:38:00",
+          "latitude": null,
+          "longitude": null,
+          "locationAccuracyM": null,
+          "networkType": "WIFI",
+          "errorCode": null,
+          "errorMessage": null,
+          "createdAt": "2026-11-02 01:37:30",
+          "updatedAt": "2026-11-02 01:38:00"
+        }
+      ]
+    },
+    "AttendanceAuditLog": {
+      "sourceCount": 25,
+      "columns": [
+        "id",
+        "actorId",
+        "sessionId",
+        "action",
+        "entityType",
+        "entityId",
+        "metadata",
+        "createdAt"
+      ],
+      "dependsOn": [
+        "AttendanceSession",
+        "User"
+      ],
+      "rows": [
+        {
+          "id": 1,
+          "actorId": 1,
+          "sessionId": 1,
+          "action": "CREATE_SESSION",
+          "entityType": "AttendanceSession",
+          "entityId": 1,
+          "metadata": {
+            "seeded": true,
+            "sessionCode": "DEMO-ATT-20261102-WEB"
+          },
+          "createdAt": "2026-11-02 01:30:00"
+        },
+        {
+          "id": 2,
+          "actorId": 1,
+          "sessionId": 1,
+          "action": "START_SESSION",
+          "entityType": "AttendanceSession",
+          "entityId": 1,
+          "metadata": {
+            "seeded": true,
+            "sessionCode": "DEMO-ATT-20261102-WEB"
+          },
+          "createdAt": "2026-11-02 01:30:00"
+        },
+        {
+          "id": 3,
+          "actorId": 1,
+          "sessionId": 1,
+          "action": "STOP_SESSION",
+          "entityType": "AttendanceSession",
+          "entityId": 1,
+          "metadata": {
+            "seeded": true,
+            "sessionCode": "DEMO-ATT-20261102-WEB"
+          },
+          "createdAt": "2026-11-02 01:45:00"
+        },
+        {
+          "id": 4,
+          "actorId": 1,
+          "sessionId": 1,
+          "action": "FINALIZE_SESSION",
+          "entityType": "AttendanceSession",
+          "entityId": 1,
+          "metadata": {
+            "seeded": true,
+            "sessionCode": "DEMO-ATT-20261102-WEB"
+          },
+          "createdAt": "2026-11-02 01:45:00"
+        },
+        {
+          "id": 5,
+          "actorId": 1,
+          "sessionId": null,
+          "action": "PAIR_DEVICE",
+          "entityType": "AttendanceDevice",
+          "entityId": 3,
+          "metadata": {
+            "type": "TEACHER_PHONE"
+          },
+          "createdAt": "2026-11-12 08:10:45.983"
+        },
+        {
+          "id": 6,
+          "actorId": 1,
+          "sessionId": 5,
+          "action": "CREATE_SESSION",
+          "entityType": "AttendanceSession",
+          "entityId": 5,
+          "metadata": {
+            "classId": 6,
+            "deviceId": 3,
+            "startMode": "MANUAL",
+            "subjectId": 6
+          },
+          "createdAt": "2026-11-12 08:10:46.353"
+        },
+        {
+          "id": 7,
+          "actorId": 1,
+          "sessionId": 5,
+          "action": "START_SESSION",
+          "entityType": "AttendanceSession",
+          "entityId": 5,
+          "metadata": {
+            "startedEarly": false,
+            "participantCount": 5,
+            "scheduledStartsAt": null
+          },
+          "createdAt": "2026-11-12 08:11:03.872"
+        },
+        {
+          "id": 8,
+          "actorId": 1,
+          "sessionId": 5,
+          "action": "REVIEW_RECORD",
+          "entityType": "AttendanceRecord",
+          "entityId": 10,
+          "metadata": {
+            "decision": "MARK_PRESENT",
+            "newStatus": "PRESENT",
+            "reasonCode": "MANUAL_CHECK_IN",
+            "previousStatus": "PENDING"
+          },
+          "createdAt": "2026-11-12 08:11:34.928"
+        },
+        {
+          "id": 9,
+          "actorId": 1,
+          "sessionId": null,
+          "action": "PAIR_DEVICE",
+          "entityType": "AttendanceDevice",
+          "entityId": 4,
+          "metadata": {
+            "type": "TEACHER_PHONE"
+          },
+          "createdAt": "2026-11-12 08:16:50.883"
+        },
+        {
+          "id": 10,
+          "actorId": null,
+          "sessionId": 5,
+          "action": "STOP_SESSION",
+          "entityType": "AttendanceSession",
+          "entityId": 5,
+          "metadata": {
+            "reason": "SESSION_EXPIRED"
+          },
+          "createdAt": "2026-11-12 08:26:30.153"
+        },
+        {
+          "id": 11,
+          "actorId": null,
+          "sessionId": 5,
+          "action": "FINALIZE_SESSION",
+          "entityType": "AttendanceSession",
+          "entityId": 5,
+          "metadata": {
+            "reason": "SESSION_EXPIRED",
+            "absentCount": 4,
+            "expiredAttemptCount": 0
+          },
+          "createdAt": "2026-11-12 08:26:30.16"
+        },
+        {
+          "id": 12,
+          "actorId": 1,
+          "sessionId": 6,
+          "action": "CREATE_SESSION",
+          "entityType": "AttendanceSession",
+          "entityId": 6,
+          "metadata": {
+            "classId": 6,
+            "deviceId": 4,
+            "startMode": "MANUAL",
+            "subjectId": 6
+          },
+          "createdAt": "2026-11-12 08:49:49.868"
+        },
+        {
+          "id": 13,
+          "actorId": 1,
+          "sessionId": 7,
+          "action": "CREATE_SESSION",
+          "entityType": "AttendanceSession",
+          "entityId": 7,
+          "metadata": {
+            "classId": 6,
+            "deviceId": 3,
+            "startMode": "MANUAL",
+            "subjectId": 6
+          },
+          "createdAt": "2026-11-12 08:51:56.599"
+        },
+        {
+          "id": 14,
+          "actorId": 1,
+          "sessionId": 7,
+          "action": "START_SESSION",
+          "entityType": "AttendanceSession",
+          "entityId": 7,
+          "metadata": {
+            "startedEarly": false,
+            "participantCount": 5,
+            "scheduledStartsAt": null
+          },
+          "createdAt": "2026-11-12 08:51:58.629"
+        },
+        {
+          "id": 15,
+          "actorId": 1,
+          "sessionId": 7,
+          "action": "REVIEW_RECORD",
+          "entityType": "AttendanceRecord",
+          "entityId": 15,
+          "metadata": {
+            "decision": "MARK_PRESENT",
+            "newStatus": "PRESENT",
+            "reasonCode": "MANUAL_CHECK_IN",
+            "previousStatus": "PENDING"
+          },
+          "createdAt": "2026-11-12 08:52:41.07"
+        },
+        {
+          "id": 16,
+          "actorId": null,
+          "sessionId": 7,
+          "action": "STOP_SESSION",
+          "entityType": "AttendanceSession",
+          "entityId": 7,
+          "metadata": {
+            "reason": "SESSION_EXPIRED"
+          },
+          "createdAt": "2026-11-16 14:35:13.664"
+        },
+        {
+          "id": 17,
+          "actorId": null,
+          "sessionId": 7,
+          "action": "FINALIZE_SESSION",
+          "entityType": "AttendanceSession",
+          "entityId": 7,
+          "metadata": {
+            "reason": "SESSION_EXPIRED",
+            "absentCount": 4,
+            "expiredAttemptCount": 0
+          },
+          "createdAt": "2026-11-16 14:35:13.675"
+        },
+        {
+          "id": 18,
+          "actorId": 3,
+          "sessionId": null,
+          "action": "ENROLL_FACE",
+          "entityType": "FaceProfile",
+          "entityId": 1,
+          "metadata": {
+            "stage": "CONSENT_RECORDED",
+            "purposes": [
+              "ATTENDANCE_FACE_VERIFICATION"
+            ],
+            "consentVersion": "ATTENDANCE_FACE_V2"
+          },
+          "createdAt": "2026-11-25 15:12:36.615"
+        },
+        {
+          "id": 19,
+          "actorId": 3,
+          "sessionId": null,
+          "action": "ENROLL_FACE",
+          "entityType": "FaceProfile",
+          "entityId": 1,
+          "metadata": {
+            "stage": "ENROLLED",
+            "dimension": 128,
+            "modelName": "MobileFaceNet",
+            "sampleCount": 3,
+            "modelVersion": "qualcomm-ai-hub-v0.65.0-float",
+            "enrollmentMethod": "CAMERA_3_POSE"
+          },
+          "createdAt": "2026-11-25 15:13:25.381"
+        },
+        {
+          "id": 20,
+          "actorId": 3,
+          "sessionId": null,
+          "action": "SUSPEND_FACE_PROFILE",
+          "entityType": "FaceProfile",
+          "entityId": 1,
+          "metadata": {
+            "reason": "CONSENT_REVOKED",
+            "deletedSampleCount": 3
+          },
+          "createdAt": "2026-11-25 15:40:17.181"
+        },
+        {
+          "id": 21,
+          "actorId": 3,
+          "sessionId": null,
+          "action": "ENROLL_FACE",
+          "entityType": "FaceProfile",
+          "entityId": 1,
+          "metadata": {
+            "stage": "CONSENT_RECORDED",
+            "purposes": [
+              "ATTENDANCE_FACE_VERIFICATION"
+            ],
+            "consentVersion": "ATTENDANCE_FACE_V2"
+          },
+          "createdAt": "2026-11-25 15:41:24.868"
+        },
+        {
+          "id": 22,
+          "actorId": 3,
+          "sessionId": null,
+          "action": "ENROLL_FACE",
+          "entityType": "FaceProfile",
+          "entityId": 1,
+          "metadata": {
+            "stage": "ENROLLED",
+            "dimension": 128,
+            "modelName": "MobileFaceNet",
+            "sampleCount": 3,
+            "modelVersion": "qualcomm-ai-hub-v0.65.0-float",
+            "enrollmentMethod": "CAMERA_3_POSE"
+          },
+          "createdAt": "2026-11-25 17:00:04.656"
+        },
+        {
+          "id": 23,
+          "actorId": 3,
+          "sessionId": null,
+          "action": "SUSPEND_FACE_PROFILE",
+          "entityType": "FaceProfile",
+          "entityId": 1,
+          "metadata": {
+            "reason": "CONSENT_REVOKED",
+            "deletedSampleCount": 3
+          },
+          "createdAt": "2026-11-26 06:27:57.328"
+        },
+        {
+          "id": 24,
+          "actorId": 3,
+          "sessionId": null,
+          "action": "ENROLL_FACE",
+          "entityType": "FaceProfile",
+          "entityId": 1,
+          "metadata": {
+            "stage": "CONSENT_RECORDED",
+            "purposes": [
+              "ATTENDANCE_FACE_VERIFICATION"
+            ],
+            "consentVersion": "ATTENDANCE_FACE_V2"
+          },
+          "createdAt": "2026-11-26 06:28:24.462"
+        },
+        {
+          "id": 25,
+          "actorId": 3,
+          "sessionId": null,
+          "action": "ENROLL_FACE",
+          "entityType": "FaceProfile",
+          "entityId": 1,
+          "metadata": {
+            "stage": "ENROLLED",
+            "dimension": 128,
+            "modelName": "MobileFaceNet",
+            "sampleCount": 3,
+            "modelVersion": "qualcomm-ai-hub-v0.65.0-float",
+            "enrollmentMethod": "CAMERA_3_POSE"
+          },
+          "createdAt": "2026-11-26 06:29:17.026"
+        }
+      ]
+    },
+    "AttendanceBleEvidence": {
+      "sourceCount": 4,
+      "columns": [
+        "id",
+        "attemptId",
+        "advertisedDeviceKey",
+        "advertisedSessionCode",
+        "tokenFingerprint",
+        "rssiMin",
+        "rssiMax",
+        "rssiAverage",
+        "scanCount",
+        "scanDurationMs",
+        "firstSeenAt",
+        "lastSeenAt",
+        "status",
+        "verifiedAt",
+        "failureReason",
+        "createdAt"
+      ],
+      "dependsOn": [
+        "AttendanceAttempt"
+      ],
+      "rows": [
+        {
+          "id": 1,
+          "attemptId": 1,
+          "advertisedDeviceKey": "DEMO-DEVICE-1",
+          "advertisedSessionCode": "DEMO-ATT-20261102-WEB",
+          "tokenFingerprint": "8bde3f30305b97544e8d8c44cc2bf1debc5adbd837c41bb3ef99811269254a97",
+          "rssiMin": -64,
+          "rssiMax": -48,
+          "rssiAverage": -56.5,
+          "scanCount": 5,
+          "scanDurationMs": 5000,
+          "firstSeenAt": "2026-11-02 01:31:30",
+          "lastSeenAt": "2026-11-02 01:32:00",
+          "status": "VERIFIED",
+          "verifiedAt": "2026-11-02 01:32:00",
+          "failureReason": null,
+          "createdAt": "2026-11-02 01:31:30"
+        },
+        {
+          "id": 2,
+          "attemptId": 2,
+          "advertisedDeviceKey": "DEMO-DEVICE-1",
+          "advertisedSessionCode": "DEMO-ATT-20261102-WEB",
+          "tokenFingerprint": "b1f96dc9f2f3afec2d9a56fcccfe1abc9f554197421473efe9a91226ed2167bf",
+          "rssiMin": -64,
+          "rssiMax": -48,
+          "rssiAverage": -56.5,
+          "scanCount": 5,
+          "scanDurationMs": 5000,
+          "firstSeenAt": "2026-11-02 01:33:30",
+          "lastSeenAt": "2026-11-02 01:34:00",
+          "status": "VERIFIED",
+          "verifiedAt": "2026-11-02 01:34:00",
+          "failureReason": null,
+          "createdAt": "2026-11-02 01:33:30"
+        },
+        {
+          "id": 3,
+          "attemptId": 3,
+          "advertisedDeviceKey": "DEMO-DEVICE-1",
+          "advertisedSessionCode": "DEMO-ATT-20261102-WEB",
+          "tokenFingerprint": "b6e7705e30e1bbb26a46a4dad6a7bf800bb0b4629d8dad81a65f96f3cb1877e2",
+          "rssiMin": -64,
+          "rssiMax": -48,
+          "rssiAverage": -56.5,
+          "scanCount": 5,
+          "scanDurationMs": 5000,
+          "firstSeenAt": "2026-11-02 01:34:30",
+          "lastSeenAt": "2026-11-02 01:35:00",
+          "status": "VERIFIED",
+          "verifiedAt": "2026-11-02 01:35:00",
+          "failureReason": null,
+          "createdAt": "2026-11-02 01:34:30"
+        },
+        {
+          "id": 4,
+          "attemptId": 4,
+          "advertisedDeviceKey": "DEMO-DEVICE-1",
+          "advertisedSessionCode": "DEMO-ATT-20261102-WEB",
+          "tokenFingerprint": "17a6259db885241bf6130d109b5f4910c22cb776daddaa84fd88a47902667d71",
+          "rssiMin": -64,
+          "rssiMax": -48,
+          "rssiAverage": -56.5,
+          "scanCount": 5,
+          "scanDurationMs": 5000,
+          "firstSeenAt": "2026-11-02 01:37:30",
+          "lastSeenAt": "2026-11-02 01:38:00",
+          "status": "VERIFIED",
+          "verifiedAt": "2026-11-02 01:38:00",
+          "failureReason": null,
+          "createdAt": "2026-11-02 01:37:30"
+        }
+      ]
+    },
+    "AttendanceDevice": {
+      "sourceCount": 4,
+      "columns": [
+        "id",
+        "deviceKey",
+        "name",
+        "type",
+        "status",
+        "ownerId",
+        "secretHash",
+        "firmwareVersion",
+        "lastSeenAt",
+        "pairedAt",
+        "createdAt",
+        "updatedAt"
+      ],
+      "dependsOn": [
+        "User"
+      ],
+      "rows": [
+        {
+          "id": 1,
+          "deviceKey": "DEMO-DEVICE-1",
+          "name": "Điện thoại giảng viên Nguyễn Minh Anh",
+          "type": "TEACHER_PHONE",
+          "status": "ACTIVE",
+          "ownerId": 1,
+          "secretHash": null,
+          "firmwareVersion": null,
+          "lastSeenAt": "2026-11-05 01:00:00",
+          "pairedAt": "2026-11-01 01:00:00",
+          "createdAt": "2026-11-05 15:10:47.628",
+          "updatedAt": "2026-11-05 15:10:47.628"
+        },
+        {
+          "id": 2,
+          "deviceKey": "DEMO-DEVICE-2",
+          "name": "Điện thoại giảng viên Trần Quốc Minh",
+          "type": "TEACHER_PHONE",
+          "status": "ACTIVE",
+          "ownerId": 2,
+          "secretHash": null,
+          "firmwareVersion": null,
+          "lastSeenAt": "2026-11-05 01:00:00",
+          "pairedAt": "2026-11-01 01:00:00",
+          "createdAt": "2026-11-05 15:10:47.636",
+          "updatedAt": "2026-11-05 15:10:47.636"
+        },
+        {
+          "id": 3,
+          "deviceKey": "21318a578d13c4811989eb628eb9bcb476c0babcc5f913b4131fa68adcf3498f",
+          "name": "School Hub · CPH2159",
+          "type": "TEACHER_PHONE",
+          "status": "ACTIVE",
+          "ownerId": 1,
+          "secretHash": null,
+          "firmwareVersion": "android",
+          "lastSeenAt": null,
+          "pairedAt": "2026-11-12 08:10:45.951",
+          "createdAt": "2026-11-12 08:10:45.956",
+          "updatedAt": "2026-11-12 08:10:45.956"
+        },
+        {
+          "id": 4,
+          "deviceKey": "4ac63203a22bfcb4cf473302d645181aba74fb8a0edb1e48eff10809a84732ea",
+          "name": "School Hub · sdk_gphone64_x86_64",
+          "type": "TEACHER_PHONE",
+          "status": "ACTIVE",
+          "ownerId": 1,
+          "secretHash": null,
+          "firmwareVersion": "android",
+          "lastSeenAt": null,
+          "pairedAt": "2026-11-12 08:16:50.873",
+          "createdAt": "2026-11-12 08:16:50.873",
+          "updatedAt": "2026-11-12 08:16:50.873"
+        }
+      ]
+    },
+    "AttendanceFaceVerification": {
+      "sourceCount": 4,
+      "columns": [
+        "id",
+        "attemptId",
+        "challengeType",
+        "challengeHash",
+        "challengeExpiresAt",
+        "modelName",
+        "modelVersion",
+        "embeddingDimension",
+        "similarityScore",
+        "livenessScore",
+        "qualityScore",
+        "status",
+        "evidenceUrl",
+        "processedAt",
+        "failureReason",
+        "createdAt"
+      ],
+      "dependsOn": [
+        "AttendanceAttempt"
+      ],
+      "rows": [
+        {
+          "id": 1,
+          "attemptId": 1,
+          "challengeType": "BLINK",
+          "challengeHash": null,
+          "challengeExpiresAt": null,
+          "modelName": "demo-face-model",
+          "modelVersion": "1.0",
+          "embeddingDimension": 192,
+          "similarityScore": 0.96,
+          "livenessScore": 0.95,
+          "qualityScore": 0.92,
+          "status": "VERIFIED",
+          "evidenceUrl": null,
+          "processedAt": "2026-11-02 01:32:00",
+          "failureReason": null,
+          "createdAt": "2026-11-02 01:31:30"
+        },
+        {
+          "id": 2,
+          "attemptId": 2,
+          "challengeType": "BLINK",
+          "challengeHash": null,
+          "challengeExpiresAt": null,
+          "modelName": "demo-face-model",
+          "modelVersion": "1.0",
+          "embeddingDimension": 192,
+          "similarityScore": 0.96,
+          "livenessScore": 0.95,
+          "qualityScore": 0.92,
+          "status": "VERIFIED",
+          "evidenceUrl": null,
+          "processedAt": "2026-11-02 01:34:00",
+          "failureReason": null,
+          "createdAt": "2026-11-02 01:33:30"
+        },
+        {
+          "id": 3,
+          "attemptId": 3,
+          "challengeType": "BLINK",
+          "challengeHash": null,
+          "challengeExpiresAt": null,
+          "modelName": "demo-face-model",
+          "modelVersion": "1.0",
+          "embeddingDimension": 192,
+          "similarityScore": 0.96,
+          "livenessScore": 0.95,
+          "qualityScore": 0.92,
+          "status": "VERIFIED",
+          "evidenceUrl": null,
+          "processedAt": "2026-11-02 01:35:00",
+          "failureReason": null,
+          "createdAt": "2026-11-02 01:34:30"
+        },
+        {
+          "id": 4,
+          "attemptId": 4,
+          "challengeType": "BLINK",
+          "challengeHash": null,
+          "challengeExpiresAt": null,
+          "modelName": "demo-face-model",
+          "modelVersion": "1.0",
+          "embeddingDimension": 192,
+          "similarityScore": 0.91,
+          "livenessScore": 0.95,
+          "qualityScore": 0.92,
+          "status": "VERIFIED",
+          "evidenceUrl": null,
+          "processedAt": "2026-11-02 01:38:00",
+          "failureReason": null,
+          "createdAt": "2026-11-02 01:37:30"
+        }
+      ]
+    },
+    "AttendanceRecord": {
+      "sourceCount": 15,
+      "columns": [
+        "id",
+        "sessionId",
+        "studentId",
+        "leaveRequestId",
+        "status",
+        "verificationStatus",
+        "source",
+        "attemptedAt",
+        "checkedInAt",
+        "finalScore",
+        "note",
+        "reviewedById",
+        "reviewedAt",
+        "reviewNote",
+        "createdAt",
+        "updatedAt"
+      ],
+      "dependsOn": [
+        "AttendanceSession",
+        "LeaveRequest",
+        "User"
+      ],
+      "rows": [
+        {
+          "id": 1,
+          "sessionId": 1,
+          "studentId": 3,
+          "leaveRequestId": null,
+          "status": "PRESENT",
+          "verificationStatus": "VERIFIED",
+          "source": "ONLINE",
+          "attemptedAt": "2026-11-02 01:32:00",
+          "checkedInAt": "2026-11-02 01:32:00",
+          "finalScore": 0.96,
+          "note": null,
+          "reviewedById": null,
+          "reviewedAt": null,
+          "reviewNote": null,
+          "createdAt": "2026-11-02 01:30:00",
+          "updatedAt": "2026-11-02 01:45:00"
+        },
+        {
+          "id": 2,
+          "sessionId": 1,
+          "studentId": 4,
+          "leaveRequestId": null,
+          "status": "PRESENT",
+          "verificationStatus": "VERIFIED",
+          "source": "ONLINE",
+          "attemptedAt": "2026-11-02 01:34:00",
+          "checkedInAt": "2026-11-02 01:34:00",
+          "finalScore": 0.96,
+          "note": null,
+          "reviewedById": null,
+          "reviewedAt": null,
+          "reviewNote": null,
+          "createdAt": "2026-11-02 01:30:00",
+          "updatedAt": "2026-11-02 01:45:00"
+        },
+        {
+          "id": 3,
+          "sessionId": 1,
+          "studentId": 5,
+          "leaveRequestId": null,
+          "status": "PRESENT",
+          "verificationStatus": "VERIFIED",
+          "source": "ONLINE",
+          "attemptedAt": "2026-11-02 01:35:00",
+          "checkedInAt": "2026-11-02 01:35:00",
+          "finalScore": 0.96,
+          "note": null,
+          "reviewedById": null,
+          "reviewedAt": null,
+          "reviewNote": null,
+          "createdAt": "2026-11-02 01:30:00",
+          "updatedAt": "2026-11-02 01:45:00"
+        },
+        {
+          "id": 4,
+          "sessionId": 1,
+          "studentId": 6,
+          "leaveRequestId": null,
+          "status": "LATE",
+          "verificationStatus": "VERIFIED",
+          "source": "ONLINE",
+          "attemptedAt": "2026-11-02 01:38:00",
+          "checkedInAt": "2026-11-02 01:38:00",
+          "finalScore": 0.91,
+          "note": null,
+          "reviewedById": null,
+          "reviewedAt": null,
+          "reviewNote": null,
+          "createdAt": "2026-11-02 01:30:00",
+          "updatedAt": "2026-11-02 01:45:00"
+        },
+        {
+          "id": 5,
+          "sessionId": 1,
+          "studentId": 7,
+          "leaveRequestId": null,
+          "status": "ABSENT",
+          "verificationStatus": "NOT_STARTED",
+          "source": "ONLINE",
+          "attemptedAt": null,
+          "checkedInAt": null,
+          "finalScore": null,
+          "note": null,
+          "reviewedById": null,
+          "reviewedAt": null,
+          "reviewNote": null,
+          "createdAt": "2026-11-02 01:30:00",
+          "updatedAt": "2026-11-02 01:45:00"
+        },
+        {
+          "id": 6,
+          "sessionId": 5,
+          "studentId": 7,
+          "leaveRequestId": null,
+          "status": "ABSENT",
+          "verificationStatus": "NOT_STARTED",
+          "source": "ONLINE",
+          "attemptedAt": null,
+          "checkedInAt": null,
+          "finalScore": null,
+          "note": null,
+          "reviewedById": null,
+          "reviewedAt": null,
+          "reviewNote": null,
+          "createdAt": "2026-11-12 08:11:03.79",
+          "updatedAt": "2026-11-12 08:26:30.141"
+        },
+        {
+          "id": 7,
+          "sessionId": 5,
+          "studentId": 6,
+          "leaveRequestId": null,
+          "status": "ABSENT",
+          "verificationStatus": "NOT_STARTED",
+          "source": "ONLINE",
+          "attemptedAt": null,
+          "checkedInAt": null,
+          "finalScore": null,
+          "note": null,
+          "reviewedById": null,
+          "reviewedAt": null,
+          "reviewNote": null,
+          "createdAt": "2026-11-12 08:11:03.79",
+          "updatedAt": "2026-11-12 08:26:30.141"
+        },
+        {
+          "id": 8,
+          "sessionId": 5,
+          "studentId": 5,
+          "leaveRequestId": null,
+          "status": "ABSENT",
+          "verificationStatus": "NOT_STARTED",
+          "source": "ONLINE",
+          "attemptedAt": null,
+          "checkedInAt": null,
+          "finalScore": null,
+          "note": null,
+          "reviewedById": null,
+          "reviewedAt": null,
+          "reviewNote": null,
+          "createdAt": "2026-11-12 08:11:03.79",
+          "updatedAt": "2026-11-12 08:26:30.141"
+        },
+        {
+          "id": 9,
+          "sessionId": 5,
+          "studentId": 4,
+          "leaveRequestId": null,
+          "status": "ABSENT",
+          "verificationStatus": "NOT_STARTED",
+          "source": "ONLINE",
+          "attemptedAt": null,
+          "checkedInAt": null,
+          "finalScore": null,
+          "note": null,
+          "reviewedById": null,
+          "reviewedAt": null,
+          "reviewNote": null,
+          "createdAt": "2026-11-12 08:11:03.79",
+          "updatedAt": "2026-11-12 08:26:30.141"
+        },
+        {
+          "id": 10,
+          "sessionId": 5,
+          "studentId": 3,
+          "leaveRequestId": null,
+          "status": "PRESENT",
+          "verificationStatus": "NOT_STARTED",
+          "source": "MANUAL",
+          "attemptedAt": null,
+          "checkedInAt": "2026-11-12 08:11:34.858",
+          "finalScore": null,
+          "note": null,
+          "reviewedById": 1,
+          "reviewedAt": "2026-11-12 08:11:34.858",
+          "reviewNote": "Điểm danh thủ công",
+          "createdAt": "2026-11-12 08:11:03.79",
+          "updatedAt": "2026-11-12 08:11:34.905"
+        },
+        {
+          "id": 11,
+          "sessionId": 7,
+          "studentId": 7,
+          "leaveRequestId": null,
+          "status": "ABSENT",
+          "verificationStatus": "NOT_STARTED",
+          "source": "ONLINE",
+          "attemptedAt": null,
+          "checkedInAt": null,
+          "finalScore": null,
+          "note": null,
+          "reviewedById": null,
+          "reviewedAt": null,
+          "reviewNote": null,
+          "createdAt": "2026-11-12 08:51:58.605",
+          "updatedAt": "2026-11-16 14:35:13.634"
+        },
+        {
+          "id": 12,
+          "sessionId": 7,
+          "studentId": 6,
+          "leaveRequestId": null,
+          "status": "ABSENT",
+          "verificationStatus": "NOT_STARTED",
+          "source": "ONLINE",
+          "attemptedAt": null,
+          "checkedInAt": null,
+          "finalScore": null,
+          "note": null,
+          "reviewedById": null,
+          "reviewedAt": null,
+          "reviewNote": null,
+          "createdAt": "2026-11-12 08:51:58.605",
+          "updatedAt": "2026-11-16 14:35:13.634"
+        },
+        {
+          "id": 13,
+          "sessionId": 7,
+          "studentId": 5,
+          "leaveRequestId": null,
+          "status": "ABSENT",
+          "verificationStatus": "NOT_STARTED",
+          "source": "ONLINE",
+          "attemptedAt": null,
+          "checkedInAt": null,
+          "finalScore": null,
+          "note": null,
+          "reviewedById": null,
+          "reviewedAt": null,
+          "reviewNote": null,
+          "createdAt": "2026-11-12 08:51:58.605",
+          "updatedAt": "2026-11-16 14:35:13.634"
+        },
+        {
+          "id": 14,
+          "sessionId": 7,
+          "studentId": 4,
+          "leaveRequestId": null,
+          "status": "ABSENT",
+          "verificationStatus": "NOT_STARTED",
+          "source": "ONLINE",
+          "attemptedAt": null,
+          "checkedInAt": null,
+          "finalScore": null,
+          "note": null,
+          "reviewedById": null,
+          "reviewedAt": null,
+          "reviewNote": null,
+          "createdAt": "2026-11-12 08:51:58.605",
+          "updatedAt": "2026-11-16 14:35:13.634"
+        },
+        {
+          "id": 15,
+          "sessionId": 7,
+          "studentId": 3,
+          "leaveRequestId": null,
+          "status": "PRESENT",
+          "verificationStatus": "NOT_STARTED",
+          "source": "MANUAL",
+          "attemptedAt": null,
+          "checkedInAt": "2026-11-12 08:52:41.03",
+          "finalScore": null,
+          "note": null,
+          "reviewedById": 1,
+          "reviewedAt": "2026-11-12 08:52:41.03",
+          "reviewNote": "Điểm danh thủ công",
+          "createdAt": "2026-11-12 08:51:58.605",
+          "updatedAt": "2026-11-12 08:52:41.056"
+        }
+      ]
+    },
+    "AttendanceReview": {
+      "sourceCount": 2,
+      "columns": [
+        "id",
+        "recordId",
+        "reviewerId",
+        "decision",
+        "note",
+        "createdAt",
+        "previousStatus",
+        "newStatus",
+        "previousVerificationStatus",
+        "newVerificationStatus",
+        "reasonCode"
+      ],
+      "dependsOn": [
+        "AttendanceRecord",
+        "User"
+      ],
+      "rows": [
+        {
+          "id": 1,
+          "recordId": 10,
+          "reviewerId": 1,
+          "decision": "MARK_PRESENT",
+          "note": "Điểm danh thủ công",
+          "createdAt": "2026-11-12 08:11:34.913",
+          "previousStatus": "PENDING",
+          "newStatus": "PRESENT",
+          "previousVerificationStatus": "NOT_STARTED",
+          "newVerificationStatus": "NOT_STARTED",
+          "reasonCode": "MANUAL_CHECK_IN"
+        },
+        {
+          "id": 2,
+          "recordId": 15,
+          "reviewerId": 1,
+          "decision": "MARK_PRESENT",
+          "note": "Điểm danh thủ công",
+          "createdAt": "2026-11-12 08:52:41.063",
+          "previousStatus": "PENDING",
+          "newStatus": "PRESENT",
+          "previousVerificationStatus": "NOT_STARTED",
+          "newVerificationStatus": "NOT_STARTED",
+          "reasonCode": "MANUAL_CHECK_IN"
+        }
+      ]
+    },
+    "AttendanceSession": {
+      "sourceCount": 7,
+      "columns": [
+        "id",
+        "classId",
+        "subjectId",
+        "teacherId",
+        "deviceId",
+        "sessionCode",
+        "attendanceDate",
+        "startsAt",
+        "expiresAt",
+        "endedAt",
+        "status",
+        "createdAt",
+        "updatedAt",
+        "reminderAt",
+        "reminderClaimedAt",
+        "reminderSentAt"
+      ],
+      "dependsOn": [
+        "AttendanceDevice",
+        "Class",
+        "Subject",
+        "User"
+      ],
+      "rows": [
+        {
+          "id": 1,
+          "classId": 1,
+          "subjectId": 1,
+          "teacherId": 1,
+          "deviceId": 1,
+          "sessionCode": "DEMO-ATT-20261102-WEB",
+          "attendanceDate": "2026-11-02",
+          "startsAt": "2026-11-02 01:30:00",
+          "expiresAt": "2026-11-02 01:45:00",
+          "endedAt": "2026-11-02 01:45:00",
+          "status": "ENDED",
+          "createdAt": "2026-11-05 15:10:47.915",
+          "updatedAt": "2026-11-05 15:10:47.915",
+          "reminderAt": null,
+          "reminderClaimedAt": null,
+          "reminderSentAt": null
+        },
+        {
+          "id": 2,
+          "classId": 2,
+          "subjectId": 2,
+          "teacherId": 1,
+          "deviceId": 1,
+          "sessionCode": "DEMO-ATT-20261106-DB",
+          "attendanceDate": "2026-11-06",
+          "startsAt": "2026-11-06 06:45:00",
+          "expiresAt": "2026-11-06 07:00:00",
+          "endedAt": null,
+          "status": "SCHEDULED",
+          "createdAt": "2026-11-05 15:10:48.038",
+          "updatedAt": "2026-11-05 15:10:48.038",
+          "reminderAt": "2026-11-06 06:45:00",
+          "reminderClaimedAt": null,
+          "reminderSentAt": null
+        },
+        {
+          "id": 3,
+          "classId": 3,
+          "subjectId": 3,
+          "teacherId": 2,
+          "deviceId": 2,
+          "sessionCode": "DEMO-ATT-20261109-MOB",
+          "attendanceDate": "2026-11-09",
+          "startsAt": "2026-11-09 08:30:00",
+          "expiresAt": "2026-11-09 08:45:00",
+          "endedAt": null,
+          "status": "SCHEDULED",
+          "createdAt": "2026-11-05 15:10:48.061",
+          "updatedAt": "2026-11-05 15:10:48.061",
+          "reminderAt": "2026-11-09 08:30:00",
+          "reminderClaimedAt": null,
+          "reminderSentAt": null
+        },
+        {
+          "id": 4,
+          "classId": 1,
+          "subjectId": 1,
+          "teacherId": 1,
+          "deviceId": 1,
+          "sessionCode": "DEMO-ATT-20261112-WEB",
+          "attendanceDate": "2026-11-12",
+          "startsAt": "2026-11-12 01:30:00",
+          "expiresAt": "2026-11-12 01:45:00",
+          "endedAt": null,
+          "status": "SCHEDULED",
+          "createdAt": "2026-11-05 15:10:48.068",
+          "updatedAt": "2026-11-05 15:10:48.068",
+          "reminderAt": "2026-11-12 01:30:00",
+          "reminderClaimedAt": null,
+          "reminderSentAt": null
+        },
+        {
+          "id": 5,
+          "classId": 6,
+          "subjectId": 6,
+          "teacherId": 1,
+          "deviceId": 3,
+          "sessionCode": "B31C87DB5519E162",
+          "attendanceDate": "2026-11-12",
+          "startsAt": "2026-11-12 08:11:03.658",
+          "expiresAt": "2026-11-12 08:26:03.658",
+          "endedAt": "2026-11-12 08:26:30.111",
+          "status": "ENDED",
+          "createdAt": "2026-11-12 08:10:46.271",
+          "updatedAt": "2026-11-12 08:26:30.124",
+          "reminderAt": "2026-11-12 00:00:00",
+          "reminderClaimedAt": null,
+          "reminderSentAt": null
+        },
+        {
+          "id": 6,
+          "classId": 6,
+          "subjectId": 6,
+          "teacherId": 1,
+          "deviceId": 4,
+          "sessionCode": "C06C6C0FCBBB99ED",
+          "attendanceDate": "2026-11-19",
+          "startsAt": "2026-11-19 00:00:00",
+          "expiresAt": "2027-01-25 16:59:00",
+          "endedAt": null,
+          "status": "DRAFT",
+          "createdAt": "2026-11-12 08:49:49.832",
+          "updatedAt": "2026-11-12 08:49:49.832",
+          "reminderAt": "2026-11-19 00:00:00",
+          "reminderClaimedAt": null,
+          "reminderSentAt": null
+        },
+        {
+          "id": 7,
+          "classId": 6,
+          "subjectId": 6,
+          "teacherId": 1,
+          "deviceId": 3,
+          "sessionCode": "2D3AAD7CFE52E165",
+          "attendanceDate": "2026-11-12",
+          "startsAt": "2026-11-12 08:51:58.535",
+          "expiresAt": "2026-11-12 09:06:58.535",
+          "endedAt": "2026-11-16 14:35:13.595",
+          "status": "ENDED",
+          "createdAt": "2026-11-12 08:51:56.577",
+          "updatedAt": "2026-11-16 14:35:13.608",
+          "reminderAt": "2026-11-12 00:00:00",
+          "reminderClaimedAt": null,
+          "reminderSentAt": null
+        }
+      ]
+    },
+    "AttendanceSessionChallenge": {
+      "sourceCount": 21,
+      "columns": [
+        "id",
+        "sessionId",
+        "attemptId",
+        "type",
+        "challengeHash",
+        "tokenFingerprint",
+        "nonce",
+        "issuedAt",
+        "expiresAt",
+        "singleUse",
+        "consumedAt",
+        "createdAt",
+        "faceAction"
+      ],
+      "dependsOn": [
+        "AttendanceAttempt",
+        "AttendanceSession"
+      ],
+      "rows": [
+        {
+          "id": 1,
+          "sessionId": 1,
+          "attemptId": 1,
+          "type": "BLE_TOKEN",
+          "challengeHash": "46914feeef208489a63996880e58d8dc5bda4878040c7d9db7082a194b728f2a",
+          "tokenFingerprint": "8bde3f30305b97544e8d8c44cc2bf1debc5adbd837c41bb3ef99811269254a97",
+          "nonce": "demo-challenge-1",
+          "issuedAt": "2026-11-02 01:31:30",
+          "expiresAt": "2026-11-02 01:32:30",
+          "singleUse": true,
+          "consumedAt": "2026-11-02 01:32:00",
+          "createdAt": "2026-11-02 01:31:30",
+          "faceAction": null
+        },
+        {
+          "id": 2,
+          "sessionId": 1,
+          "attemptId": 1,
+          "type": "FACE_CHALLENGE",
+          "challengeHash": "0edc7ca43090b406e2eb344cf7abfa30f8a811f88e3ccada003be2064fb8d0b4",
+          "tokenFingerprint": null,
+          "nonce": "demo-challenge-2",
+          "issuedAt": "2026-11-02 01:31:30",
+          "expiresAt": "2026-11-02 01:32:30",
+          "singleUse": true,
+          "consumedAt": "2026-11-02 01:32:00",
+          "createdAt": "2026-11-02 01:31:30",
+          "faceAction": "BLINK"
+        },
+        {
+          "id": 3,
+          "sessionId": 1,
+          "attemptId": 2,
+          "type": "BLE_TOKEN",
+          "challengeHash": "a0092a3d7567d4ebed0d3d241615da97f1ef16a62eb8b93beeaf41457a6446c1",
+          "tokenFingerprint": "b1f96dc9f2f3afec2d9a56fcccfe1abc9f554197421473efe9a91226ed2167bf",
+          "nonce": "demo-challenge-3",
+          "issuedAt": "2026-11-02 01:33:30",
+          "expiresAt": "2026-11-02 01:34:30",
+          "singleUse": true,
+          "consumedAt": "2026-11-02 01:34:00",
+          "createdAt": "2026-11-02 01:33:30",
+          "faceAction": null
+        },
+        {
+          "id": 4,
+          "sessionId": 1,
+          "attemptId": 2,
+          "type": "FACE_CHALLENGE",
+          "challengeHash": "75d7d1157427b746192ec45a86c2c953daa0ea715607fb41b87c829c07838894",
+          "tokenFingerprint": null,
+          "nonce": "demo-challenge-4",
+          "issuedAt": "2026-11-02 01:33:30",
+          "expiresAt": "2026-11-02 01:34:30",
+          "singleUse": true,
+          "consumedAt": "2026-11-02 01:34:00",
+          "createdAt": "2026-11-02 01:33:30",
+          "faceAction": "BLINK"
+        },
+        {
+          "id": 5,
+          "sessionId": 1,
+          "attemptId": 3,
+          "type": "BLE_TOKEN",
+          "challengeHash": "dcdafb94e11b1b20428f41bbdb1c0bf907685f673a575531bfc79e3925b5c3e2",
+          "tokenFingerprint": "b6e7705e30e1bbb26a46a4dad6a7bf800bb0b4629d8dad81a65f96f3cb1877e2",
+          "nonce": "demo-challenge-5",
+          "issuedAt": "2026-11-02 01:34:30",
+          "expiresAt": "2026-11-02 01:35:30",
+          "singleUse": true,
+          "consumedAt": "2026-11-02 01:35:00",
+          "createdAt": "2026-11-02 01:34:30",
+          "faceAction": null
+        },
+        {
+          "id": 6,
+          "sessionId": 1,
+          "attemptId": 3,
+          "type": "FACE_CHALLENGE",
+          "challengeHash": "25dfb08e02f7d238dd00a0e7cf51f8208946b8699dd143501b6a6798c0cf6786",
+          "tokenFingerprint": null,
+          "nonce": "demo-challenge-6",
+          "issuedAt": "2026-11-02 01:34:30",
+          "expiresAt": "2026-11-02 01:35:30",
+          "singleUse": true,
+          "consumedAt": "2026-11-02 01:35:00",
+          "createdAt": "2026-11-02 01:34:30",
+          "faceAction": "BLINK"
+        },
+        {
+          "id": 7,
+          "sessionId": 1,
+          "attemptId": 4,
+          "type": "BLE_TOKEN",
+          "challengeHash": "9f9e718f368345405c2f925dc0d71bc197a1b4bb8f49808649bcd17bb982c2f6",
+          "tokenFingerprint": "17a6259db885241bf6130d109b5f4910c22cb776daddaa84fd88a47902667d71",
+          "nonce": "demo-challenge-7",
+          "issuedAt": "2026-11-02 01:37:30",
+          "expiresAt": "2026-11-02 01:38:30",
+          "singleUse": true,
+          "consumedAt": "2026-11-02 01:38:00",
+          "createdAt": "2026-11-02 01:37:30",
+          "faceAction": null
+        },
+        {
+          "id": 8,
+          "sessionId": 1,
+          "attemptId": 4,
+          "type": "FACE_CHALLENGE",
+          "challengeHash": "4b058ddddd7c0c00a7d0f57226f8d32551442f8e079eecaf309b8bf821f68502",
+          "tokenFingerprint": null,
+          "nonce": "demo-challenge-8",
+          "issuedAt": "2026-11-02 01:37:30",
+          "expiresAt": "2026-11-02 01:38:30",
+          "singleUse": true,
+          "consumedAt": "2026-11-02 01:38:00",
+          "createdAt": "2026-11-02 01:37:30",
+          "faceAction": "BLINK"
+        },
+        {
+          "id": 9,
+          "sessionId": 5,
+          "attemptId": null,
+          "type": "BLE_TOKEN",
+          "challengeHash": "10ab0ee3e37f473f15835655d5934f7d29239bcda5972a29ca6b7f6084fb4699",
+          "tokenFingerprint": "453a525b39d98ea1cfd6012805a5b5a51eb4a22240cce8614815087da2894b47",
+          "nonce": null,
+          "issuedAt": "2026-11-12 08:11:03.658",
+          "expiresAt": "2026-11-12 08:12:33.658",
+          "singleUse": false,
+          "consumedAt": "2026-11-12 08:26:30.111",
+          "createdAt": "2026-11-12 08:11:03.85",
+          "faceAction": null
+        },
+        {
+          "id": 10,
+          "sessionId": 5,
+          "attemptId": null,
+          "type": "BLE_TOKEN",
+          "challengeHash": "1a44ab36330b89aca3823a7f2034169a9d0da67a6336610ac61b634295a490ad",
+          "tokenFingerprint": "ca67151e1af55b9e7f2288dfe4808479e5ea92a2b04731fd128222bb3111f638",
+          "nonce": null,
+          "issuedAt": "2026-11-12 08:11:14.27",
+          "expiresAt": "2026-11-12 08:12:44.27",
+          "singleUse": false,
+          "consumedAt": "2026-11-12 08:26:30.111",
+          "createdAt": "2026-11-12 08:11:14.291",
+          "faceAction": null
+        },
+        {
+          "id": 11,
+          "sessionId": 5,
+          "attemptId": null,
+          "type": "BLE_TOKEN",
+          "challengeHash": "a77b7761f9c66a57534b5dff31969ba650f1bb98862266634b0d3ab528349ba7",
+          "tokenFingerprint": "c1eac3b6efd1bfa946e5d3f74170ef9cfa6eb7a4358117b5ddc0eda4802abf42",
+          "nonce": null,
+          "issuedAt": "2026-11-12 08:11:44.016",
+          "expiresAt": "2026-11-12 08:13:14.016",
+          "singleUse": false,
+          "consumedAt": "2026-11-12 08:26:30.111",
+          "createdAt": "2026-11-12 08:11:44.03",
+          "faceAction": null
+        },
+        {
+          "id": 12,
+          "sessionId": 5,
+          "attemptId": null,
+          "type": "BLE_TOKEN",
+          "challengeHash": "06735dc7018786d7d69a468d83bc0792c8c08a9e0855d3d089ae8ed931fc8b13",
+          "tokenFingerprint": "e8df1ace9fb9204e3c3f9b47fa0cbb3c41bf2b6ba21d4745f07eb6739cb0b32a",
+          "nonce": null,
+          "issuedAt": "2026-11-12 08:12:22.085",
+          "expiresAt": "2026-11-12 08:13:52.085",
+          "singleUse": false,
+          "consumedAt": "2026-11-12 08:26:30.111",
+          "createdAt": "2026-11-12 08:12:22.104",
+          "faceAction": null
+        },
+        {
+          "id": 13,
+          "sessionId": 5,
+          "attemptId": null,
+          "type": "BLE_TOKEN",
+          "challengeHash": "8d579ca7e1f59ad7ce1668edcc8e1904d28d58671e248b073794225137d486da",
+          "tokenFingerprint": "1b0266ce4fb601f399465625117afdf8ebd146e7d2d8cd61fb373f4b8e159472",
+          "nonce": null,
+          "issuedAt": "2026-11-12 08:13:22.275",
+          "expiresAt": "2026-11-12 08:14:52.275",
+          "singleUse": false,
+          "consumedAt": "2026-11-12 08:26:30.111",
+          "createdAt": "2026-11-12 08:13:22.316",
+          "faceAction": null
+        },
+        {
+          "id": 14,
+          "sessionId": 5,
+          "attemptId": null,
+          "type": "BLE_TOKEN",
+          "challengeHash": "f2994a515ccac27e7117c7d34791d5592e3bdb904eb246fed9e3888a765ef32f",
+          "tokenFingerprint": "ba63cb6bc8b1ee4457342021db6354dc4f21a4a271c0d9e0300797eb128d6099",
+          "nonce": null,
+          "issuedAt": "2026-11-12 08:15:36.421",
+          "expiresAt": "2026-11-12 08:17:06.421",
+          "singleUse": false,
+          "consumedAt": "2026-11-12 08:26:30.111",
+          "createdAt": "2026-11-12 08:15:36.437",
+          "faceAction": null
+        },
+        {
+          "id": 15,
+          "sessionId": 5,
+          "attemptId": null,
+          "type": "BLE_TOKEN",
+          "challengeHash": "e7b5f360abd9e2991461c225273c467ca2475f6c03ab677847f7827addfecd90",
+          "tokenFingerprint": "a8a32978774524249155ff10ed221f60a5a91aad98d30090037aea5fe07f2b6d",
+          "nonce": null,
+          "issuedAt": "2026-11-12 08:15:46.57",
+          "expiresAt": "2026-11-12 08:17:16.57",
+          "singleUse": false,
+          "consumedAt": "2026-11-12 08:26:30.111",
+          "createdAt": "2026-11-12 08:15:46.583",
+          "faceAction": null
+        },
+        {
+          "id": 16,
+          "sessionId": 5,
+          "attemptId": null,
+          "type": "BLE_TOKEN",
+          "challengeHash": "29a90d30112485fb2b36ee96e30226ca0592efc44caea7645ff7500942d165d8",
+          "tokenFingerprint": "8a0d6def7f008aa8edd658dd4da7bf557f9e7ecce821fcdec0e0d4e7447ba045",
+          "nonce": null,
+          "issuedAt": "2026-11-12 08:15:58.42",
+          "expiresAt": "2026-11-12 08:17:28.42",
+          "singleUse": false,
+          "consumedAt": "2026-11-12 08:26:30.111",
+          "createdAt": "2026-11-12 08:15:58.432",
+          "faceAction": null
+        },
+        {
+          "id": 17,
+          "sessionId": 5,
+          "attemptId": null,
+          "type": "BLE_TOKEN",
+          "challengeHash": "5bb4c136ec6611e2d2df878dcbab182275d5bd29583e17eef1b5c0ff8c1247e4",
+          "tokenFingerprint": "dfed7096674d24cb5208ddb6f33a35aa853353c81b29b87bcf9e4bbe889d21e4",
+          "nonce": null,
+          "issuedAt": "2026-11-12 08:18:25.651",
+          "expiresAt": "2026-11-12 08:19:55.651",
+          "singleUse": false,
+          "consumedAt": "2026-11-12 08:26:30.111",
+          "createdAt": "2026-11-12 08:18:25.665",
+          "faceAction": null
+        },
+        {
+          "id": 18,
+          "sessionId": 5,
+          "attemptId": null,
+          "type": "BLE_TOKEN",
+          "challengeHash": "16ccf2a2b42f46be259f4554e881cbb95ae766c2184c76bc243601e94f187996",
+          "tokenFingerprint": "934557debe9c8ebb318d770e313da7b113d2458e2cf69a391b5f8683d383006e",
+          "nonce": null,
+          "issuedAt": "2026-11-12 08:19:25.826",
+          "expiresAt": "2026-11-12 08:20:55.826",
+          "singleUse": false,
+          "consumedAt": "2026-11-12 08:26:30.111",
+          "createdAt": "2026-11-12 08:19:25.883",
+          "faceAction": null
+        },
+        {
+          "id": 19,
+          "sessionId": 5,
+          "attemptId": null,
+          "type": "BLE_TOKEN",
+          "challengeHash": "8ef3ffe8acfb6d805a79dd7387422a24d9b7b2f65c16d4b0436be699ae796d3c",
+          "tokenFingerprint": "179466f0e8ad0b5edb65b2c44fa3ce119541f7a62afa418f4c1ff66c3c4a0998",
+          "nonce": null,
+          "issuedAt": "2026-11-12 08:20:26.066",
+          "expiresAt": "2026-11-12 08:21:56.066",
+          "singleUse": false,
+          "consumedAt": "2026-11-12 08:26:30.111",
+          "createdAt": "2026-11-12 08:20:26.085",
+          "faceAction": null
+        },
+        {
+          "id": 20,
+          "sessionId": 7,
+          "attemptId": null,
+          "type": "BLE_TOKEN",
+          "challengeHash": "2a7ad5b2b16fe1803335ce401157bbf4e23968fc002c20201a719e1aaf28e739",
+          "tokenFingerprint": "1ff4ecf56e79f1735cc35a4c779ec522e90813b6b10bf0d0f21d2b3a0db0da82",
+          "nonce": null,
+          "issuedAt": "2026-11-12 08:51:58.535",
+          "expiresAt": "2026-11-12 08:53:28.535",
+          "singleUse": false,
+          "consumedAt": "2026-11-16 14:35:13.595",
+          "createdAt": "2026-11-12 08:51:58.619",
+          "faceAction": null
+        },
+        {
+          "id": 21,
+          "sessionId": 7,
+          "attemptId": null,
+          "type": "BLE_TOKEN",
+          "challengeHash": "e4cfc249a45df5f9eab4d4269ab37b2e06b497b602569101792f87b4a05927ef",
+          "tokenFingerprint": "7d881789a7c20e6e5d74c0fe1c7105ad069ae670462fbabcda440c5d4289e067",
+          "nonce": null,
+          "issuedAt": "2026-11-12 08:52:51.494",
+          "expiresAt": "2026-11-12 08:54:21.494",
+          "singleUse": false,
+          "consumedAt": "2026-11-16 14:35:13.595",
+          "createdAt": "2026-11-12 08:52:51.505",
+          "faceAction": null
+        }
+      ]
+    },
+    "AttendanceSessionConfig": {
+      "sourceCount": 7,
+      "columns": [
+        "id",
+        "sessionId",
+        "requireBle",
+        "requireFace",
+        "faceLivenessRequired",
+        "allowLate",
+        "allowManualReview",
+        "allowOfflineAttempt",
+        "lateAfterMinutes",
+        "maxAttemptSeconds",
+        "bleRssiThreshold",
+        "bleMinScanCount",
+        "bleScanDurationSeconds",
+        "faceSimilarityThreshold",
+        "faceLivenessChallengeSeconds",
+        "bleTokenHash",
+        "bleTokenExpiresAt",
+        "bleStartedAt",
+        "bleStoppedAt",
+        "createdAt",
+        "updatedAt",
+        "durationMinutes",
+        "teacherReminderMinutes"
+      ],
+      "dependsOn": [
+        "AttendanceSession"
+      ],
+      "rows": [
+        {
+          "id": 1,
+          "sessionId": 1,
+          "requireBle": true,
+          "requireFace": true,
+          "faceLivenessRequired": true,
+          "allowLate": true,
+          "allowManualReview": true,
+          "allowOfflineAttempt": true,
+          "lateAfterMinutes": 5,
+          "maxAttemptSeconds": 90,
+          "bleRssiThreshold": -70,
+          "bleMinScanCount": 3,
+          "bleScanDurationSeconds": 8,
+          "faceSimilarityThreshold": 0.8,
+          "faceLivenessChallengeSeconds": 30,
+          "bleTokenHash": null,
+          "bleTokenExpiresAt": "2026-11-02 01:45:00",
+          "bleStartedAt": "2026-11-02 01:30:00",
+          "bleStoppedAt": "2026-11-02 01:45:00",
+          "createdAt": "2026-11-05 15:10:47.915",
+          "updatedAt": "2026-11-05 15:10:47.915",
+          "durationMinutes": 15,
+          "teacherReminderMinutes": 10
+        },
+        {
+          "id": 2,
+          "sessionId": 2,
+          "requireBle": true,
+          "requireFace": true,
+          "faceLivenessRequired": true,
+          "allowLate": true,
+          "allowManualReview": true,
+          "allowOfflineAttempt": true,
+          "lateAfterMinutes": 5,
+          "maxAttemptSeconds": 90,
+          "bleRssiThreshold": -70,
+          "bleMinScanCount": 3,
+          "bleScanDurationSeconds": 8,
+          "faceSimilarityThreshold": 0.8,
+          "faceLivenessChallengeSeconds": 30,
+          "bleTokenHash": null,
+          "bleTokenExpiresAt": null,
+          "bleStartedAt": null,
+          "bleStoppedAt": null,
+          "createdAt": "2026-11-05 15:10:48.038",
+          "updatedAt": "2026-11-05 15:10:48.038",
+          "durationMinutes": 15,
+          "teacherReminderMinutes": 10
+        },
+        {
+          "id": 3,
+          "sessionId": 3,
+          "requireBle": true,
+          "requireFace": true,
+          "faceLivenessRequired": true,
+          "allowLate": true,
+          "allowManualReview": true,
+          "allowOfflineAttempt": true,
+          "lateAfterMinutes": 5,
+          "maxAttemptSeconds": 90,
+          "bleRssiThreshold": -70,
+          "bleMinScanCount": 3,
+          "bleScanDurationSeconds": 8,
+          "faceSimilarityThreshold": 0.8,
+          "faceLivenessChallengeSeconds": 30,
+          "bleTokenHash": null,
+          "bleTokenExpiresAt": null,
+          "bleStartedAt": null,
+          "bleStoppedAt": null,
+          "createdAt": "2026-11-05 15:10:48.061",
+          "updatedAt": "2026-11-05 15:10:48.061",
+          "durationMinutes": 15,
+          "teacherReminderMinutes": 10
+        },
+        {
+          "id": 4,
+          "sessionId": 4,
+          "requireBle": true,
+          "requireFace": true,
+          "faceLivenessRequired": true,
+          "allowLate": true,
+          "allowManualReview": true,
+          "allowOfflineAttempt": true,
+          "lateAfterMinutes": 5,
+          "maxAttemptSeconds": 90,
+          "bleRssiThreshold": -70,
+          "bleMinScanCount": 3,
+          "bleScanDurationSeconds": 8,
+          "faceSimilarityThreshold": 0.8,
+          "faceLivenessChallengeSeconds": 30,
+          "bleTokenHash": null,
+          "bleTokenExpiresAt": null,
+          "bleStartedAt": null,
+          "bleStoppedAt": null,
+          "createdAt": "2026-11-05 15:10:48.068",
+          "updatedAt": "2026-11-05 15:10:48.068",
+          "durationMinutes": 15,
+          "teacherReminderMinutes": 10
+        },
+        {
+          "id": 5,
+          "sessionId": 5,
+          "requireBle": true,
+          "requireFace": true,
+          "faceLivenessRequired": true,
+          "allowLate": true,
+          "allowManualReview": true,
+          "allowOfflineAttempt": false,
+          "lateAfterMinutes": 5,
+          "maxAttemptSeconds": 90,
+          "bleRssiThreshold": null,
+          "bleMinScanCount": 3,
+          "bleScanDurationSeconds": 8,
+          "faceSimilarityThreshold": null,
+          "faceLivenessChallengeSeconds": 30,
+          "bleTokenHash": null,
+          "bleTokenExpiresAt": "2026-11-12 08:26:30.111",
+          "bleStartedAt": "2026-11-12 08:20:26.066",
+          "bleStoppedAt": "2026-11-12 08:26:30.111",
+          "createdAt": "2026-11-12 08:10:46.271",
+          "updatedAt": "2026-11-12 08:26:30.146",
+          "durationMinutes": 15,
+          "teacherReminderMinutes": 10
+        },
+        {
+          "id": 17,
+          "sessionId": 6,
+          "requireBle": true,
+          "requireFace": true,
+          "faceLivenessRequired": true,
+          "allowLate": true,
+          "allowManualReview": true,
+          "allowOfflineAttempt": false,
+          "lateAfterMinutes": 5,
+          "maxAttemptSeconds": 90,
+          "bleRssiThreshold": null,
+          "bleMinScanCount": 3,
+          "bleScanDurationSeconds": 8,
+          "faceSimilarityThreshold": null,
+          "faceLivenessChallengeSeconds": 30,
+          "bleTokenHash": null,
+          "bleTokenExpiresAt": null,
+          "bleStartedAt": null,
+          "bleStoppedAt": null,
+          "createdAt": "2026-11-12 08:49:49.832",
+          "updatedAt": "2026-11-12 08:49:49.832",
+          "durationMinutes": 15,
+          "teacherReminderMinutes": 10
+        },
+        {
+          "id": 18,
+          "sessionId": 7,
+          "requireBle": true,
+          "requireFace": true,
+          "faceLivenessRequired": true,
+          "allowLate": true,
+          "allowManualReview": true,
+          "allowOfflineAttempt": false,
+          "lateAfterMinutes": 5,
+          "maxAttemptSeconds": 90,
+          "bleRssiThreshold": null,
+          "bleMinScanCount": 3,
+          "bleScanDurationSeconds": 8,
+          "faceSimilarityThreshold": null,
+          "faceLivenessChallengeSeconds": 30,
+          "bleTokenHash": null,
+          "bleTokenExpiresAt": "2026-11-16 14:35:13.595",
+          "bleStartedAt": "2026-11-12 08:52:51.494",
+          "bleStoppedAt": "2026-11-16 14:35:13.595",
+          "createdAt": "2026-11-12 08:51:56.577",
+          "updatedAt": "2026-11-16 14:35:13.642",
+          "durationMinutes": 15,
+          "teacherReminderMinutes": 10
+        }
+      ]
+    },
+    "AttendanceSessionParticipant": {
+      "sourceCount": 15,
+      "columns": [
+        "id",
+        "sessionId",
+        "studentId",
+        "classMemberId",
+        "studentCodeSnapshot",
+        "studentNameSnapshot",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ],
+      "dependsOn": [
+        "AttendanceSession",
+        "ClassMember",
+        "User"
+      ],
+      "rows": [
+        {
+          "id": 1,
+          "sessionId": 1,
+          "studentId": 3,
+          "classMemberId": 5,
+          "studentCodeSnapshot": "SV2026001",
+          "studentNameSnapshot": "Nguyễn Hoàng Nam",
+          "status": "ACTIVE",
+          "createdAt": "2026-11-02 01:30:00",
+          "updatedAt": "2026-11-02 01:45:00"
+        },
+        {
+          "id": 2,
+          "sessionId": 1,
+          "studentId": 4,
+          "classMemberId": 4,
+          "studentCodeSnapshot": "SV2026002",
+          "studentNameSnapshot": "Trần Thu Hà",
+          "status": "ACTIVE",
+          "createdAt": "2026-11-02 01:30:00",
+          "updatedAt": "2026-11-02 01:45:00"
+        },
+        {
+          "id": 3,
+          "sessionId": 1,
+          "studentId": 5,
+          "classMemberId": 3,
+          "studentCodeSnapshot": "SV2026003",
+          "studentNameSnapshot": "Lê Gia Huy",
+          "status": "ACTIVE",
+          "createdAt": "2026-11-02 01:30:00",
+          "updatedAt": "2026-11-02 01:45:00"
+        },
+        {
+          "id": 4,
+          "sessionId": 1,
+          "studentId": 6,
+          "classMemberId": 2,
+          "studentCodeSnapshot": "SV2026004",
+          "studentNameSnapshot": "Phạm Ngọc Linh",
+          "status": "ACTIVE",
+          "createdAt": "2026-11-02 01:30:00",
+          "updatedAt": "2026-11-02 01:45:00"
+        },
+        {
+          "id": 5,
+          "sessionId": 1,
+          "studentId": 7,
+          "classMemberId": 1,
+          "studentCodeSnapshot": "SV2026005",
+          "studentNameSnapshot": "Vũ Đức Long",
+          "status": "ACTIVE",
+          "createdAt": "2026-11-02 01:30:00",
+          "updatedAt": "2026-11-02 01:45:00"
+        },
+        {
+          "id": 6,
+          "sessionId": 5,
+          "studentId": 7,
+          "classMemberId": 31,
+          "studentCodeSnapshot": "SV2026005",
+          "studentNameSnapshot": "Vũ Đức Long",
+          "status": "ACTIVE",
+          "createdAt": "2026-11-12 08:11:03.772",
+          "updatedAt": "2026-11-12 08:11:03.772"
+        },
+        {
+          "id": 7,
+          "sessionId": 5,
+          "studentId": 6,
+          "classMemberId": 32,
+          "studentCodeSnapshot": "SV2026004",
+          "studentNameSnapshot": "Phạm Ngọc Linh",
+          "status": "ACTIVE",
+          "createdAt": "2026-11-12 08:11:03.772",
+          "updatedAt": "2026-11-12 08:11:03.772"
+        },
+        {
+          "id": 8,
+          "sessionId": 5,
+          "studentId": 5,
+          "classMemberId": 33,
+          "studentCodeSnapshot": "SV2026003",
+          "studentNameSnapshot": "Lê Gia Huy",
+          "status": "ACTIVE",
+          "createdAt": "2026-11-12 08:11:03.772",
+          "updatedAt": "2026-11-12 08:11:03.772"
+        },
+        {
+          "id": 9,
+          "sessionId": 5,
+          "studentId": 4,
+          "classMemberId": 34,
+          "studentCodeSnapshot": "SV2026002",
+          "studentNameSnapshot": "Trần Thu Hà",
+          "status": "ACTIVE",
+          "createdAt": "2026-11-12 08:11:03.772",
+          "updatedAt": "2026-11-12 08:11:03.772"
+        },
+        {
+          "id": 10,
+          "sessionId": 5,
+          "studentId": 3,
+          "classMemberId": 35,
+          "studentCodeSnapshot": "SV2026001",
+          "studentNameSnapshot": "Nguyễn Hoàng Nam",
+          "status": "ACTIVE",
+          "createdAt": "2026-11-12 08:11:03.772",
+          "updatedAt": "2026-11-12 08:11:03.772"
+        },
+        {
+          "id": 11,
+          "sessionId": 7,
+          "studentId": 7,
+          "classMemberId": 31,
+          "studentCodeSnapshot": "SV2026005",
+          "studentNameSnapshot": "Vũ Đức Long",
+          "status": "ACTIVE",
+          "createdAt": "2026-11-12 08:51:58.591",
+          "updatedAt": "2026-11-12 08:51:58.591"
+        },
+        {
+          "id": 12,
+          "sessionId": 7,
+          "studentId": 6,
+          "classMemberId": 32,
+          "studentCodeSnapshot": "SV2026004",
+          "studentNameSnapshot": "Phạm Ngọc Linh",
+          "status": "ACTIVE",
+          "createdAt": "2026-11-12 08:51:58.591",
+          "updatedAt": "2026-11-12 08:51:58.591"
+        },
+        {
+          "id": 13,
+          "sessionId": 7,
+          "studentId": 5,
+          "classMemberId": 33,
+          "studentCodeSnapshot": "SV2026003",
+          "studentNameSnapshot": "Lê Gia Huy",
+          "status": "ACTIVE",
+          "createdAt": "2026-11-12 08:51:58.591",
+          "updatedAt": "2026-11-12 08:51:58.591"
+        },
+        {
+          "id": 14,
+          "sessionId": 7,
+          "studentId": 4,
+          "classMemberId": 34,
+          "studentCodeSnapshot": "SV2026002",
+          "studentNameSnapshot": "Trần Thu Hà",
+          "status": "ACTIVE",
+          "createdAt": "2026-11-12 08:51:58.591",
+          "updatedAt": "2026-11-12 08:51:58.591"
+        },
+        {
+          "id": 15,
+          "sessionId": 7,
+          "studentId": 3,
+          "classMemberId": 35,
+          "studentCodeSnapshot": "SV2026001",
+          "studentNameSnapshot": "Nguyễn Hoàng Nam",
+          "status": "ACTIVE",
+          "createdAt": "2026-11-12 08:51:58.591",
+          "updatedAt": "2026-11-12 08:51:58.591"
+        }
+      ]
+    },
+    "Class": {
+      "sourceCount": 6,
+      "columns": [
+        "id",
+        "name",
+        "description",
+        "code",
+        "createdAt",
+        "updatedAt",
+        "semesterId"
+      ],
+      "dependsOn": [
+        "Semester"
+      ],
+      "rows": [
+        {
+          "id": 1,
+          "name": "Lớp Lập trình Web A",
+          "description": "Lớp học Lập trình Web trong học kỳ tháng 11/2026.",
+          "code": "WEB-2611-A",
+          "createdAt": "2026-11-05 15:10:47.678",
+          "updatedAt": "2026-11-05 15:10:47.678",
+          "semesterId": 1
+        },
+        {
+          "id": 2,
+          "name": "Lớp Cơ sở dữ liệu B",
+          "description": "Lớp học Cơ sở dữ liệu trong học kỳ tháng 11/2026.",
+          "code": "DB-2611-B",
+          "createdAt": "2026-11-05 15:10:47.81",
+          "updatedAt": "2026-11-05 15:10:47.81",
+          "semesterId": 1
+        },
+        {
+          "id": 3,
+          "name": "Lớp Ứng dụng di động C",
+          "description": "Lớp học Phát triển ứng dụng di động trong học kỳ tháng 11/2026.",
+          "code": "MOB-2611-C",
+          "createdAt": "2026-11-05 15:10:47.862",
+          "updatedAt": "2026-11-05 15:10:47.862",
+          "semesterId": 1
+        },
+        {
+          "id": 4,
+          "name": "Lớp Toán ứng dụng A",
+          "description": "Lớp test Toán ứng dụng, học trong 4 tuần của tháng 11/2026.",
+          "code": "MAT-2611-A",
+          "createdAt": "2026-11-10 13:23:35.486",
+          "updatedAt": "2026-11-10 13:23:35.486",
+          "semesterId": 1
+        },
+        {
+          "id": 5,
+          "name": "Lớp Thiết kế giao diện B",
+          "description": "Lớp test Thiết kế giao diện, học trong 4 tuần của tháng 11/2026.",
+          "code": "UX-2611-B",
+          "createdAt": "2026-11-10 13:23:35.568",
+          "updatedAt": "2026-11-10 13:23:35.568",
+          "semesterId": 1
+        },
+        {
+          "id": 6,
+          "name": "Lớp An toàn thông tin C",
+          "description": "Lớp test An toàn thông tin, học trong 4 tuần của tháng 11/2026.",
+          "code": "SEC-2611-C",
+          "createdAt": "2026-11-10 13:23:35.61",
+          "updatedAt": "2026-11-10 13:23:35.61",
+          "semesterId": 1
+        }
+      ]
+    },
+    "ClassJoinRequest": {
+      "sourceCount": 0,
+      "columns": [
+        "id",
+        "userId",
+        "classId",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ],
+      "dependsOn": [
+        "Class",
+        "User"
+      ],
+      "rows": []
+    },
+    "ClassMember": {
+      "sourceCount": 36,
+      "columns": [
+        "id",
+        "userId",
+        "classId",
+        "joinedAt",
+        "status",
+        "leftAt"
+      ],
+      "dependsOn": [
+        "Class",
+        "User"
+      ],
+      "rows": [
+        {
+          "id": 1,
+          "userId": 7,
+          "classId": 1,
+          "joinedAt": "2026-11-05 15:10:47.678",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 2,
+          "userId": 6,
+          "classId": 1,
+          "joinedAt": "2026-11-05 15:10:47.678",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 3,
+          "userId": 5,
+          "classId": 1,
+          "joinedAt": "2026-11-05 15:10:47.678",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 4,
+          "userId": 4,
+          "classId": 1,
+          "joinedAt": "2026-11-05 15:10:47.678",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 5,
+          "userId": 3,
+          "classId": 1,
+          "joinedAt": "2026-11-05 15:10:47.678",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 6,
+          "userId": 1,
+          "classId": 1,
+          "joinedAt": "2026-11-05 15:10:47.678",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 7,
+          "userId": 7,
+          "classId": 2,
+          "joinedAt": "2026-11-05 15:10:47.81",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 8,
+          "userId": 6,
+          "classId": 2,
+          "joinedAt": "2026-11-05 15:10:47.81",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 9,
+          "userId": 5,
+          "classId": 2,
+          "joinedAt": "2026-11-05 15:10:47.81",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 10,
+          "userId": 4,
+          "classId": 2,
+          "joinedAt": "2026-11-05 15:10:47.81",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 11,
+          "userId": 3,
+          "classId": 2,
+          "joinedAt": "2026-11-05 15:10:47.81",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 12,
+          "userId": 1,
+          "classId": 2,
+          "joinedAt": "2026-11-05 15:10:47.81",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 13,
+          "userId": 7,
+          "classId": 3,
+          "joinedAt": "2026-11-05 15:10:47.862",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 14,
+          "userId": 6,
+          "classId": 3,
+          "joinedAt": "2026-11-05 15:10:47.862",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 15,
+          "userId": 5,
+          "classId": 3,
+          "joinedAt": "2026-11-05 15:10:47.862",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 16,
+          "userId": 4,
+          "classId": 3,
+          "joinedAt": "2026-11-05 15:10:47.862",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 17,
+          "userId": 3,
+          "classId": 3,
+          "joinedAt": "2026-11-05 15:10:47.862",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 18,
+          "userId": 2,
+          "classId": 3,
+          "joinedAt": "2026-11-05 15:10:47.862",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 19,
+          "userId": 7,
+          "classId": 4,
+          "joinedAt": "2026-11-10 13:23:35.486",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 20,
+          "userId": 6,
+          "classId": 4,
+          "joinedAt": "2026-11-10 13:23:35.486",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 21,
+          "userId": 5,
+          "classId": 4,
+          "joinedAt": "2026-11-10 13:23:35.486",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 22,
+          "userId": 4,
+          "classId": 4,
+          "joinedAt": "2026-11-10 13:23:35.486",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 23,
+          "userId": 3,
+          "classId": 4,
+          "joinedAt": "2026-11-10 13:23:35.486",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 24,
+          "userId": 1,
+          "classId": 4,
+          "joinedAt": "2026-11-10 13:23:35.486",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 25,
+          "userId": 7,
+          "classId": 5,
+          "joinedAt": "2026-11-10 13:23:35.568",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 26,
+          "userId": 6,
+          "classId": 5,
+          "joinedAt": "2026-11-10 13:23:35.568",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 27,
+          "userId": 5,
+          "classId": 5,
+          "joinedAt": "2026-11-10 13:23:35.568",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 28,
+          "userId": 4,
+          "classId": 5,
+          "joinedAt": "2026-11-10 13:23:35.568",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 29,
+          "userId": 3,
+          "classId": 5,
+          "joinedAt": "2026-11-10 13:23:35.568",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 30,
+          "userId": 1,
+          "classId": 5,
+          "joinedAt": "2026-11-10 13:23:35.568",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 31,
+          "userId": 7,
+          "classId": 6,
+          "joinedAt": "2026-11-10 13:23:35.61",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 32,
+          "userId": 6,
+          "classId": 6,
+          "joinedAt": "2026-11-10 13:23:35.61",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 33,
+          "userId": 5,
+          "classId": 6,
+          "joinedAt": "2026-11-10 13:23:35.61",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 34,
+          "userId": 4,
+          "classId": 6,
+          "joinedAt": "2026-11-10 13:23:35.61",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 35,
+          "userId": 3,
+          "classId": 6,
+          "joinedAt": "2026-11-10 13:23:35.61",
+          "status": "ACTIVE",
+          "leftAt": null
+        },
+        {
+          "id": 36,
+          "userId": 1,
+          "classId": 6,
+          "joinedAt": "2026-11-10 13:23:35.61",
+          "status": "ACTIVE",
+          "leftAt": null
+        }
+      ]
+    },
+    "Comment": {
+      "sourceCount": 2,
+      "columns": [
+        "id",
+        "content",
+        "createdAt",
+        "updatedAt",
+        "postId",
+        "authorId"
+      ],
+      "dependsOn": [
+        "Post",
+        "User"
+      ],
+      "rows": [
+        {
+          "id": 1,
+          "content": "Hello",
+          "createdAt": "2026-11-25 16:28:35.333",
+          "updatedAt": "2026-11-25 16:28:35.333",
+          "postId": 1,
+          "authorId": 3
+        },
+        {
+          "id": 2,
+          "content": "Hi bro",
+          "createdAt": "2026-11-25 17:01:58.154",
+          "updatedAt": "2026-11-25 17:01:58.154",
+          "postId": 2,
+          "authorId": 3
+        }
+      ]
+    },
+    "Conversation": {
+      "sourceCount": 0,
+      "columns": [
+        "id",
+        "name",
+        "avatar",
+        "type",
+        "privateKey",
+        "createdAt",
+        "updatedAt"
+      ],
+      "dependsOn": [],
+      "rows": []
+    },
+    "DeviceToken": {
+      "sourceCount": 3,
+      "columns": [
+        "id",
+        "token",
+        "userId",
+        "createdAt"
+      ],
+      "dependsOn": [
+        "User"
+      ],
+      "rows": []
+    },
+    "DriveFile": {
+      "sourceCount": 0,
+      "columns": [
+        "id",
+        "name",
+        "url",
+        "mimeType",
+        "size",
+        "isShared",
+        "ownerId",
+        "classId",
+        "createdAt",
+        "updatedAt"
+      ],
+      "dependsOn": [
+        "Class",
+        "User"
+      ],
+      "rows": []
+    },
+    "FaceEmbeddingSample": {
+      "sourceCount": 3,
+      "columns": [
+        "id",
+        "profileId",
+        "embedding",
+        "dimension",
+        "modelName",
+        "modelVersion",
+        "qualityScore",
+        "yaw",
+        "pitch",
+        "roll",
+        "sourceUrl",
+        "capturedAt",
+        "isActive",
+        "createdAt",
+        "sampleType"
+      ],
+      "dependsOn": [
+        "FaceProfile"
+      ],
+      "rows": [
+        {
+          "id": 7,
+          "profileId": 1,
+          "embedding": {
+            "iv": "xxfCdip7qKsTdtY1",
+            "authTag": "+n75ko272uMiR6F5MnFy1g==",
+            "algorithm": "A256GCM",
+            "ciphertext": "esoe/ZrWR6Lv3siGRT0sD+6AEp4gpiC+IObCHVY7Me/B8fnSOj6V07PD4NMajyZ+9wFKgrrmk8RfmXKA+Q+6J8MTRNHT0D5TREYE+/6c91gGmAYF7iMCpK/08cVzmS8raXDkBtrq3783QP3iD40APQ6eQ9wp4eI0/YV2EDxPN2sanD6JVB7460KB/U9m1dPAVeYawoe9Kj/GytDDTmpPqs1TFOUTC5BU0ySCb8XR8XONb+CzYD+R3EcxZKyTTDS5a2Gw+6aR5P7OTRwvcrysd21ACKFSPDT1DCYWdnfZRBBkC/zkQqrK9KQfC0hf92KQ9iAyEIvgC1mFRq0klchyRuvsuUUwJWioJ2N47XMAl1guYwi4jOIjA5yIrFybZdDKPWukq36Yt+yN6MVgESotkDY7t2JtIrbKyHqzjyRte5KApVLCcLxLNrRkEYQAY6UHPxOVbUI0s0mxVX7MNhSmzVpGk6Q8hSFrM2nUwrJBsnzgXXFhpSDfDoCBcHm5QVFcg7oL4NLVGMmqOoT9AW1DtOM6soKHu/8w431lVLDwHpSVflcOS1OZYuW3MDLv7T26OXry6JucYWkF1BceyxOr4fxxaathnbqQh4YJW25gR0z4q9SwpVmUJ6R4NqIE3VsExUmcMAp7zI376qgHKIAxWopKN8ydyRu1ySaeVFzoYpRQ0SkCKBzwDYWbaAvxniAuILGQcgB4E+Gfd07Mp+dIJzsTbsjGzm6Ff9eLmB9pwJVmHlU9javlp8RoiZeaVuPCTGRmkZURyvPR+ApicHMZQnKWnXBzDW395n3HPYUuGhqa0bd7ig4j12WczCXVjfhT52L8oqEYsbwLca2VfKv3orEoLUwaVtxhyMpq2p2uYT/8h0RuDBETlx6wZ7xiGKAIxC/n/9fK9g9FONe7No0nm7KZKoyE23XkV7bEr2euuNCTrHXCWXgP+RrBCouOoaoIynU8oVdHXGcRW86JcXSS8TOie8UNZuhRZoRME48u8+cH46cyGYzDsf0PkVluENxToznloMIZQhRTbyG3V84Vlc6LOKnfnc69UcgufNIG1giHDFXzWbh93h8XVoOawWXMeDu8vFkkFP/1xODRpvQ5ezDTp+cp7zgwQwTLU1acPPacAVmrZ8gB81RtDNvsrZJd9yH8hr8oYFBTv0hcRvtEernA8h1hUSCPlplssR0pF4lTCXdoZDW2W8SN15E/Um5ciF/C0TNF4EjeDqHZIM/Zw1qPEiVaDuUy6BH2ct//BN0LwXbH8f9FOebDVkVGG0qMsT9eXryqRErghmMIxB/KwJ9ZotCfcnrT0SZCDLYhYmaG8XKWhYPxZQiuuo/0WljXTd7tHUfBQO536mhmm4RZ/yvNcgcfEiIuABq0ud5Mvw/2/SJ/iuqrlR8NQqrrh0ivM1NtispqUW3PZ2HroJATfQhS6gUEpKsNIayRt3Gm4sm9iFVkTRm496Yy25vWMvRMQQmFBSC9rals6/5shcT92u3zjY5Iv0gwv9bxxcSNC0a/baVDv67DY+sItEkHpVaNpgEF4usNr0yeeISZwec7NVduJgwwHVYaQUIJ2HsGr7NcijPYKUTfEaQmtLw6q/GPnI0fQmuc+cyc7Wm9DVoUDPaoQREAayMGx2p+qK+n2OfuXcEAfdBcD0BL59+1UTFYWumlcHd+6Rcuk9DATcEeOQWP0ewercDwmj4SfzryTLsSriIH8W1p1Z9djuXYxQca3FNeEHk1o/oPzgC5oyiY/RA4R+efn6P8pYdNcXbMNZnuzfMWiEElSbnuQYIWzP83hehVlJfNnCG9XHFA8gPTFVD3XwaJuaLrg/0KA9hi508FStCQATL6nlnFq2aap0KYM8dMIT0XHDZk0pT0esd3XHn7KZBCU72YR8xzgC80w9oHPmpGfeJyCFVghgihjOPYNmQj0ZUu++W3FgU4Ku2p8GhEFv3/hufm1+trQHPKmXw/DIq35wNSgDdQFHhciqtCGgefyikfqvgnTzO9YIfZBym6amUZ/ND0T/rqJQcXAtep/oOJn+Aalvsg/9p8DgzHoviZORHmZvvd",
+            "keyVersion": "v1"
+          },
+          "dimension": 128,
+          "modelName": "MobileFaceNet",
+          "modelVersion": "qualcomm-ai-hub-v0.65.0-float",
+          "qualityScore": 0.4008163,
+          "yaw": -5.1525497,
+          "pitch": 0.22787875,
+          "roll": 3.3841624,
+          "sourceUrl": null,
+          "capturedAt": "2026-11-26 06:28:44.664",
+          "isActive": true,
+          "createdAt": "2026-11-26 06:29:17.015",
+          "sampleType": "FRONT"
+        },
+        {
+          "id": 8,
+          "profileId": 1,
+          "embedding": {
+            "iv": "XPc48qonSR7kk2vq",
+            "authTag": "C50AIDeQB93S8+xcF+0gaA==",
+            "algorithm": "A256GCM",
+            "ciphertext": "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",
+            "keyVersion": "v1"
+          },
+          "dimension": 128,
+          "modelName": "MobileFaceNet",
+          "modelVersion": "qualcomm-ai-hub-v0.65.0-float",
+          "qualityScore": 0.32668045,
+          "yaw": -12.394452,
+          "pitch": 3.8805432,
+          "roll": 6.1438456,
+          "sourceUrl": null,
+          "capturedAt": "2026-11-26 06:29:05.837",
+          "isActive": true,
+          "createdAt": "2026-11-26 06:29:17.015",
+          "sampleType": "LEFT"
+        },
+        {
+          "id": 9,
+          "profileId": 1,
+          "embedding": {
+            "iv": "kFX8vAQu6awekiVF",
+            "authTag": "RlglR0Ra52nGlrPqzpLhYg==",
+            "algorithm": "A256GCM",
+            "ciphertext": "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",
+            "keyVersion": "v1"
+          },
+          "dimension": 128,
+          "modelName": "MobileFaceNet",
+          "modelVersion": "qualcomm-ai-hub-v0.65.0-float",
+          "qualityScore": 0.39762133,
+          "yaw": 8.133268,
+          "pitch": 1.4108806,
+          "roll": 1.1818316,
+          "sourceUrl": null,
+          "capturedAt": "2026-11-26 06:29:11.952",
+          "isActive": true,
+          "createdAt": "2026-11-26 06:29:17.015",
+          "sampleType": "RIGHT"
+        }
+      ]
+    },
+    "FaceProfile": {
+      "sourceCount": 1,
+      "columns": [
+        "id",
+        "userId",
+        "status",
+        "modelName",
+        "modelVersion",
+        "consentAt",
+        "enrolledAt",
+        "createdAt",
+        "updatedAt",
+        "consentVersion",
+        "consentRevokedAt",
+        "retentionExpiresAt",
+        "revokedReason"
+      ],
+      "dependsOn": [
+        "User"
+      ],
+      "rows": [
+        {
+          "id": 1,
+          "userId": 3,
+          "status": "ACTIVE",
+          "modelName": "MobileFaceNet",
+          "modelVersion": "qualcomm-ai-hub-v0.65.0-float",
+          "consentAt": "2026-11-26 06:28:24.439",
+          "enrolledAt": "2026-11-26 06:29:16.986",
+          "createdAt": "2026-11-25 15:12:36.605",
+          "updatedAt": "2026-11-26 06:29:17.002",
+          "consentVersion": "ATTENDANCE_FACE_V2",
+          "consentRevokedAt": null,
+          "retentionExpiresAt": "2027-11-26 06:29:16.986",
+          "revokedReason": null
+        }
+      ]
+    },
+    "LeaveRequest": {
+      "sourceCount": 0,
+      "columns": [
+        "id",
+        "studentId",
+        "classId",
+        "date",
+        "reason",
+        "evidence",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ],
+      "dependsOn": [
+        "Class",
+        "User"
+      ],
+      "rows": []
+    },
+    "Message": {
+      "sourceCount": 0,
+      "columns": [
+        "id",
+        "content",
+        "isEdited",
+        "isDeleted",
+        "createdAt",
+        "updatedAt",
+        "senderId",
+        "conversationId"
+      ],
+      "dependsOn": [
+        "Conversation",
+        "User"
+      ],
+      "rows": []
+    },
+    "Participant": {
+      "sourceCount": 0,
+      "columns": [
+        "id",
+        "userId",
+        "conversationId",
+        "lastReadAt"
+      ],
+      "dependsOn": [
+        "Conversation",
+        "User"
+      ],
+      "rows": []
+    },
+    "Post": {
+      "sourceCount": 2,
+      "columns": [
+        "id",
+        "title",
+        "content",
+        "type",
+        "dueDate",
+        "createdAt",
+        "updatedAt",
+        "authorId",
+        "classId"
+      ],
+      "dependsOn": [
+        "Class",
+        "User"
+      ],
+      "rows": [
+        {
+          "id": 1,
+          "title": "Xin chao",
+          "content": "Hom nay diem danh nhe cac ban",
+          "type": "ANNOUNCEMENT",
+          "dueDate": null,
+          "createdAt": "2026-11-12 08:17:49.544",
+          "updatedAt": "2026-11-12 08:17:49.544",
+          "authorId": 1,
+          "classId": 6
+        },
+        {
+          "id": 2,
+          "title": "xin chào",
+          "content": "bây giờ là 0 giờ",
+          "type": "ANNOUNCEMENT",
+          "dueDate": null,
+          "createdAt": "2026-11-25 17:01:16.779",
+          "updatedAt": "2026-11-25 17:01:16.779",
+          "authorId": 3,
+          "classId": 6
+        }
+      ]
+    },
+    "Profile": {
+      "sourceCount": 0,
+      "columns": [
+        "id",
+        "phone",
+        "birthDate",
+        "story",
+        "emailPersonal",
+        "nameSchool",
+        "nameClass",
+        "major",
+        "department",
+        "title",
+        "userId"
+      ],
+      "dependsOn": [
+        "User"
+      ],
+      "rows": []
+    },
+    "RefreshToken": {
+      "sourceCount": 9,
+      "columns": [
+        "id",
+        "token",
+        "userId",
+        "expiresAt",
+        "createdAt"
+      ],
+      "dependsOn": [
+        "User"
+      ],
+      "rows": []
+    },
+    "Semester": {
+      "sourceCount": 1,
+      "columns": [
+        "id",
+        "semesterName",
+        "startDate",
+        "endDate",
+        "totalWeeks",
+        "weekRanges",
+        "createdAt",
+        "updatedAt"
+      ],
+      "dependsOn": [],
+      "rows": [
+        {
+          "id": 1,
+          "semesterName": "2026.1",
+          "startDate": "2026-10-31 17:00:00",
+          "endDate": "2027-02-08 16:59:00",
+          "totalWeeks": 14,
+          "weekRanges": [
+            {
+              "endWeek": 14,
+              "startWeek": 1
+            }
+          ],
+          "createdAt": "2026-11-05 15:10:47.611",
+          "updatedAt": "2026-11-28 01:15:07.536"
+        }
+      ]
+    },
+    "Subject": {
+      "sourceCount": 6,
+      "columns": [
+        "id",
+        "title",
+        "subjectCode",
+        "classCode",
+        "location",
+        "startTime",
+        "endTime",
+        "startDate",
+        "classId",
+        "semesterId",
+        "session"
+      ],
+      "dependsOn": [
+        "Class",
+        "Semester"
+      ],
+      "rows": [
+        {
+          "id": 1,
+          "title": "Lập trình Web",
+          "subjectCode": "WEB201",
+          "classCode": "WEB-2611-A",
+          "location": "Phòng B201",
+          "startTime": "2026-11-02 01:00:00",
+          "endTime": "2026-11-02 03:00:00",
+          "startDate": "2026-11-01 17:00:00",
+          "classId": 1,
+          "semesterId": 1,
+          "session": "MORNING"
+        },
+        {
+          "id": 2,
+          "title": "Cơ sở dữ liệu",
+          "subjectCode": "DB202",
+          "classCode": "DB-2611-B",
+          "location": "Phòng D101",
+          "startTime": "2026-11-06 06:30:00",
+          "endTime": "2026-11-06 08:30:00",
+          "startDate": "2026-11-05 17:00:00",
+          "classId": 2,
+          "semesterId": 1,
+          "session": "AFTERNOON"
+        },
+        {
+          "id": 3,
+          "title": "Phát triển ứng dụng di động",
+          "subjectCode": "MOB203",
+          "classCode": "MOB-2611-C",
+          "location": "Phòng A305",
+          "startTime": "2026-11-09 08:00:00",
+          "endTime": "2026-11-09 10:00:00",
+          "startDate": "2026-11-08 17:00:00",
+          "classId": 3,
+          "semesterId": 1,
+          "session": "AFTERNOON"
+        },
+        {
+          "id": 4,
+          "title": "Toán ứng dụng",
+          "subjectCode": "MAT301",
+          "classCode": "MAT-2611-A",
+          "location": "Phòng A101",
+          "startTime": "2026-11-03 00:00:00",
+          "endTime": "2026-11-03 13:00:00",
+          "startDate": "2026-11-02 17:00:00",
+          "classId": 4,
+          "semesterId": 1,
+          "session": "MORNING"
+        },
+        {
+          "id": 5,
+          "title": "Thiết kế giao diện",
+          "subjectCode": "UX302",
+          "classCode": "UX-2611-B",
+          "location": "Phòng B202",
+          "startTime": "2026-11-04 00:00:00",
+          "endTime": "2026-11-04 13:00:00",
+          "startDate": "2026-11-03 17:00:00",
+          "classId": 5,
+          "semesterId": 1,
+          "session": "AFTERNOON"
+        },
+        {
+          "id": 6,
+          "title": "An toàn thông tin",
+          "subjectCode": "SEC303",
+          "classCode": "SEC-2611-C",
+          "location": "Phòng C303",
+          "startTime": "2026-11-05 00:00:00",
+          "endTime": "2026-11-05 13:00:00",
+          "startDate": "2026-11-04 17:00:00",
+          "classId": 6,
+          "semesterId": 1,
+          "session": "EVENING"
+        }
+      ]
+    },
+    "SubjectMember": {
+      "sourceCount": 36,
+      "columns": [
+        "id",
+        "userId",
+        "subjectId",
+        "joinedAt"
+      ],
+      "dependsOn": [
+        "Subject",
+        "User"
+      ],
+      "rows": [
+        {
+          "id": 1,
+          "userId": 7,
+          "subjectId": 1,
+          "joinedAt": "2026-11-05 15:10:47.779"
+        },
+        {
+          "id": 2,
+          "userId": 6,
+          "subjectId": 1,
+          "joinedAt": "2026-11-05 15:10:47.779"
+        },
+        {
+          "id": 3,
+          "userId": 5,
+          "subjectId": 1,
+          "joinedAt": "2026-11-05 15:10:47.779"
+        },
+        {
+          "id": 4,
+          "userId": 4,
+          "subjectId": 1,
+          "joinedAt": "2026-11-05 15:10:47.779"
+        },
+        {
+          "id": 5,
+          "userId": 3,
+          "subjectId": 1,
+          "joinedAt": "2026-11-05 15:10:47.779"
+        },
+        {
+          "id": 6,
+          "userId": 1,
+          "subjectId": 1,
+          "joinedAt": "2026-11-05 15:10:47.779"
+        },
+        {
+          "id": 7,
+          "userId": 7,
+          "subjectId": 2,
+          "joinedAt": "2026-11-05 15:10:47.841"
+        },
+        {
+          "id": 8,
+          "userId": 6,
+          "subjectId": 2,
+          "joinedAt": "2026-11-05 15:10:47.841"
+        },
+        {
+          "id": 9,
+          "userId": 5,
+          "subjectId": 2,
+          "joinedAt": "2026-11-05 15:10:47.841"
+        },
+        {
+          "id": 10,
+          "userId": 4,
+          "subjectId": 2,
+          "joinedAt": "2026-11-05 15:10:47.841"
+        },
+        {
+          "id": 11,
+          "userId": 3,
+          "subjectId": 2,
+          "joinedAt": "2026-11-05 15:10:47.841"
+        },
+        {
+          "id": 12,
+          "userId": 1,
+          "subjectId": 2,
+          "joinedAt": "2026-11-05 15:10:47.841"
+        },
+        {
+          "id": 13,
+          "userId": 7,
+          "subjectId": 3,
+          "joinedAt": "2026-11-05 15:10:47.89"
+        },
+        {
+          "id": 14,
+          "userId": 6,
+          "subjectId": 3,
+          "joinedAt": "2026-11-05 15:10:47.89"
+        },
+        {
+          "id": 15,
+          "userId": 5,
+          "subjectId": 3,
+          "joinedAt": "2026-11-05 15:10:47.89"
+        },
+        {
+          "id": 16,
+          "userId": 4,
+          "subjectId": 3,
+          "joinedAt": "2026-11-05 15:10:47.89"
+        },
+        {
+          "id": 17,
+          "userId": 3,
+          "subjectId": 3,
+          "joinedAt": "2026-11-05 15:10:47.89"
+        },
+        {
+          "id": 18,
+          "userId": 2,
+          "subjectId": 3,
+          "joinedAt": "2026-11-05 15:10:47.89"
+        },
+        {
+          "id": 19,
+          "userId": 7,
+          "subjectId": 4,
+          "joinedAt": "2026-11-10 13:23:35.539"
+        },
+        {
+          "id": 20,
+          "userId": 6,
+          "subjectId": 4,
+          "joinedAt": "2026-11-10 13:23:35.539"
+        },
+        {
+          "id": 21,
+          "userId": 5,
+          "subjectId": 4,
+          "joinedAt": "2026-11-10 13:23:35.539"
+        },
+        {
+          "id": 22,
+          "userId": 4,
+          "subjectId": 4,
+          "joinedAt": "2026-11-10 13:23:35.539"
+        },
+        {
+          "id": 23,
+          "userId": 3,
+          "subjectId": 4,
+          "joinedAt": "2026-11-10 13:23:35.539"
+        },
+        {
+          "id": 24,
+          "userId": 1,
+          "subjectId": 4,
+          "joinedAt": "2026-11-10 13:23:35.539"
+        },
+        {
+          "id": 25,
+          "userId": 7,
+          "subjectId": 5,
+          "joinedAt": "2026-11-10 13:23:35.594"
+        },
+        {
+          "id": 26,
+          "userId": 6,
+          "subjectId": 5,
+          "joinedAt": "2026-11-10 13:23:35.594"
+        },
+        {
+          "id": 27,
+          "userId": 5,
+          "subjectId": 5,
+          "joinedAt": "2026-11-10 13:23:35.594"
+        },
+        {
+          "id": 28,
+          "userId": 4,
+          "subjectId": 5,
+          "joinedAt": "2026-11-10 13:23:35.594"
+        },
+        {
+          "id": 29,
+          "userId": 3,
+          "subjectId": 5,
+          "joinedAt": "2026-11-10 13:23:35.594"
+        },
+        {
+          "id": 30,
+          "userId": 1,
+          "subjectId": 5,
+          "joinedAt": "2026-11-10 13:23:35.594"
+        },
+        {
+          "id": 31,
+          "userId": 7,
+          "subjectId": 6,
+          "joinedAt": "2026-11-10 13:23:35.633"
+        },
+        {
+          "id": 32,
+          "userId": 6,
+          "subjectId": 6,
+          "joinedAt": "2026-11-10 13:23:35.633"
+        },
+        {
+          "id": 33,
+          "userId": 5,
+          "subjectId": 6,
+          "joinedAt": "2026-11-10 13:23:35.633"
+        },
+        {
+          "id": 34,
+          "userId": 4,
+          "subjectId": 6,
+          "joinedAt": "2026-11-10 13:23:35.633"
+        },
+        {
+          "id": 35,
+          "userId": 3,
+          "subjectId": 6,
+          "joinedAt": "2026-11-10 13:23:35.633"
+        },
+        {
+          "id": 36,
+          "userId": 1,
+          "subjectId": 6,
+          "joinedAt": "2026-11-10 13:23:35.633"
+        }
+      ]
+    },
+    "Submission": {
+      "sourceCount": 0,
+      "columns": [
+        "id",
+        "submittedAt",
+        "grade",
+        "feedback",
+        "status",
+        "postId",
+        "studentId"
+      ],
+      "dependsOn": [
+        "Post",
+        "User"
+      ],
+      "rows": []
+    },
+    "User": {
+      "sourceCount": 7,
+      "columns": [
+        "id",
+        "name",
+        "email",
+        "studentCode",
+        "password",
+        "avatar",
+        "role",
+        "createdAt",
+        "updatedAt"
+      ],
+      "dependsOn": [],
+      "rows": [
+        {
+          "id": 1,
+          "name": "Nguyễn Minh Anh",
+          "email": "gv.anh@schoolhub.local",
+          "studentCode": null,
+          "avatar": null,
+          "role": "TEACHER",
+          "createdAt": "2026-11-05 15:10:47.584",
+          "updatedAt": "2026-11-05 15:10:47.584"
+        },
+        {
+          "id": 2,
+          "name": "Trần Quốc Minh",
+          "email": "gv.minh@schoolhub.local",
+          "studentCode": null,
+          "avatar": null,
+          "role": "TEACHER",
+          "createdAt": "2026-11-05 15:10:47.593",
+          "updatedAt": "2026-11-05 15:10:47.593"
+        },
+        {
+          "id": 3,
+          "name": "Nguyễn Hoàng Nam",
+          "email": "sv001@schoolhub.local",
+          "studentCode": "SV2026001",
+          "avatar": null,
+          "role": "STUDENT",
+          "createdAt": "2026-11-05 15:10:47.596",
+          "updatedAt": "2026-11-05 15:10:47.596"
+        },
+        {
+          "id": 4,
+          "name": "Trần Thu Hà",
+          "email": "sv002@schoolhub.local",
+          "studentCode": "SV2026002",
+          "avatar": null,
+          "role": "STUDENT",
+          "createdAt": "2026-11-05 15:10:47.598",
+          "updatedAt": "2026-11-05 15:10:47.598"
+        },
+        {
+          "id": 5,
+          "name": "Lê Gia Huy",
+          "email": "sv003@schoolhub.local",
+          "studentCode": "SV2026003",
+          "avatar": null,
+          "role": "STUDENT",
+          "createdAt": "2026-11-05 15:10:47.6",
+          "updatedAt": "2026-11-05 15:10:47.6"
+        },
+        {
+          "id": 6,
+          "name": "Phạm Ngọc Linh",
+          "email": "sv004@schoolhub.local",
+          "studentCode": "SV2026004",
+          "avatar": null,
+          "role": "STUDENT",
+          "createdAt": "2026-11-05 15:10:47.603",
+          "updatedAt": "2026-11-05 15:10:47.603"
+        },
+        {
+          "id": 7,
+          "name": "Vũ Đức Long",
+          "email": "sv005@schoolhub.local",
+          "studentCode": "SV2026005",
+          "avatar": null,
+          "role": "STUDENT",
+          "createdAt": "2026-11-05 15:10:47.605",
+          "updatedAt": "2026-11-05 15:10:47.605"
+        }
+      ]
+    }
+  }
+}
