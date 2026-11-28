@@ -3,8 +3,8 @@
 // too late for this configuration module.
 import "dotenv/config";
 import { v2 as cloudinary } from "cloudinary";
-import { CloudinaryStorage } from "multer-storage-cloudinary";
 import multer from "multer";
+import { createCloudinaryStorage } from "./cloudinary.storage.js";
 
 const cloudinaryConfig = {
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -18,12 +18,6 @@ if (Object.values(cloudinaryConfig).some((value) => !value)) {
 
 cloudinary.config(cloudinaryConfig);
 
-const storage = new CloudinaryStorage({
-  cloudinary,
-  params: {
-    folder: "school-hub-attachments",
-    resource_type: "auto",
-  },
-});
+const storage = createCloudinaryStorage(cloudinary);
 
 export const upload = multer({ storage });
