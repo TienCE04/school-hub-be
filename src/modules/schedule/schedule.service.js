@@ -1,6 +1,8 @@
 import * as repo from "../schedule/schedule.repository.js";
 import prisma from "../../config/prisma.js";
 import { updateSemesterDto } from "./dto/semester.dto.js";
+import { normalizeSubjectWeekRanges } from "./subject-week-ranges.js";
+import { assertTeacherScheduleAvailable, lockSubjectSchedule } from "./teacher-schedule-conflict.js";
 
 const toISO = (date) => date?.toISOString();
 
@@ -48,6 +50,7 @@ export const getSemesterDetails = async (userId, semesterId) => {
       startTime: toISO(s.startTime),
       endTime: toISO(s.endTime),
       startDate: toISO(s.startDate),
+      weekRanges: s.weekRanges,
       session: s.session,
       classId: s.classId,
       semesterId: s.semesterId,
@@ -67,6 +70,7 @@ export const getAllSemesters = async () => {
     startDate: toISO(s.startDate),
     endDate: toISO(s.endDate),
     totalWeeks: s.totalWeeks,
+    weekRanges: s.weekRanges,
     subjectCount: s._count?.subjects || 0,
   }));
 };
@@ -80,6 +84,9 @@ export const updateSemester = async (id, data) => {
   const current = await repo.findSemesterWithSubjects(id);
   if (!current) throw new Error("Semester not found");
   const normalizedData = updateSemesterDto(data, current);
+  for (const subject of current.subjects) {
+    normalizeSubjectWeekRanges(subject.weekRanges, normalizedData, subject.startDate);
+  }
   return repo.updateSemester(id, normalizedData);
 };
 
@@ -106,6 +113,7 @@ export const addSubjectToSemester = async (semesterId, data) => {
   if (!data.title || !data.subjectCode) {
     throw new Error("title and subjectCode are required");
   }
+  data.weekRanges = normalizeSubjectWeekRanges(data.weekRanges, semester, data.startDate);
 
   await validateSubjectMembers(data.teacherId, data.studentIds || []);
   if (data.classId !== undefined) {
@@ -145,6 +153,7 @@ const serializeSubject = (subject) => ({
   startTime: toISO(subject.startTime),
   endTime: toISO(subject.endTime),
   startDate: toISO(subject.startDate),
+  weekRanges: subject.weekRanges,
   session: subject.session,
   classId: subject.classId,
   semesterId: subject.semesterId,
@@ -179,6 +188,10 @@ export const updateSubject = async (id, data) => {
     startDate: data.startDate ?? current.startDate,
   };
   if (merged.endTime <= merged.startTime) throw new Error("endTime must be after startTime");
+  if (data.weekRanges !== undefined || data.startDate !== undefined) {
+    data.weekRanges = normalizeSubjectWeekRanges(data.weekRanges === undefined ? current.weekRanges : data.weekRanges,
+      current.semester, merged.startDate);
+  }
 
   if (data.classId !== undefined && data.classId !== null) {
     const classExists = await prisma.class.findUnique({ where: { id: data.classId } });
@@ -218,7 +231,8 @@ const parseImportDateTime = (dateValue, timeValue, rowNumber, field) => {
 export const importStudentSchedules = async (semesterId, rows) => {
   if (!Array.isArray(rows) || rows.length === 0) throw new Error("File không có dữ liệu để nhập");
   if (rows.length > 2000) throw new Error("Mỗi lần chỉ nhập tối đa 2.000 dòng");
-  if (!(await repo.findSemesterWithSubjects(semesterId))) throw new Error("Semester not found");
+  const semester = await repo.findSemesterWithSubjects(semesterId);
+  if (!semester) throw new Error("Semester not found");
 
   const normalizedRows = rows.map((row, index) => {
     const rowNumber = index + 2;
@@ -241,6 +255,11 @@ export const importStudentSchedules = async (semesterId, rows) => {
       throw new Error(`Dòng ${rowNumber}: cần studentCode, subjectCode, classCode và title`);
     }
     if (endTime <= startTime) throw new Error(`Dòng ${rowNumber}: endTime phải sau startTime`);
+    try {
+      normalizeSubjectWeekRanges(null, semester, startDate);
+    } catch (error) {
+      throw new Error(`Dòng ${rowNumber}: ${error.message}`);
+    }
     const inferredSession = Number(startTime.toLocaleString("en-US", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", hour12: false })) < 12
       ? "MORNING"
       : Number(startTime.toLocaleString("en-US", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", hour12: false })) < 17 ? "AFTERNOON" : "EVENING";
@@ -288,6 +307,9 @@ export const importStudentSchedules = async (semesterId, rows) => {
   }
 
   const imported = await prisma.$transaction(async (tx) => {
+    await lockSubjectSchedule(tx);
+    const currentSemester = await tx.semester.findUnique({ where: { id: semesterId } });
+    if (!currentSemester) throw new Error("Semester not found");
     const results = [];
     for (const group of grouped.values()) {
       const subjectData = {
@@ -309,8 +331,21 @@ export const importStudentSchedules = async (semesterId, rows) => {
           startTime: group.startTime,
           endTime: group.endTime,
         },
-        select: { id: true },
+        select: {
+          id: true,
+          weekRanges: true,
+          members: { where: { user: { role: "TEACHER" } }, select: { userId: true } },
+        },
       });
+      const weekRanges = normalizeSubjectWeekRanges(subject?.weekRanges ?? null, currentSemester, group.startDate);
+      const teacherIds = [...new Set([
+        ...(subject?.members.map((member) => member.userId) || []),
+        group.teacherId,
+      ].filter(Boolean))];
+      for (const teacherId of teacherIds) {
+        await assertTeacherScheduleAvailable(tx, teacherId,
+          { ...subjectData, weekRanges, semester: currentSemester }, subject?.id);
+      }
       const saved = subject
         ? await tx.subject.update({ where: { id: subject.id }, data: subjectData })
         : await tx.subject.create({ data: { ...subjectData, semesterId } });
@@ -322,7 +357,7 @@ export const importStudentSchedules = async (semesterId, rows) => {
       results.push(saved.id);
     }
     return results;
-  });
+  }, { maxWait: 10_000, timeout: 120_000 });
 
   return { importedSubjects: imported.length, importedRows: normalizedRows.length, message: `Đã nhập ${imported.length} môn học từ ${normalizedRows.length} dòng.` };
 };

@@ -89,6 +89,16 @@ Không thêm file kết nối hoặc thông tin đăng nhập local vào Git. Ad
 
 Các sửa lỗi web cần backend mới: xóa tài khoản sẽ xóa refresh token trong cùng transaction, đặt lại mật khẩu thu hồi refresh token cũ, đổi giảng viên của lớp cập nhật cả môn học liên kết. Không cần thay đổi schema/migration cho các sửa lỗi này.
 
+## Tuần học riêng theo môn
+
+Khi admin tạo hoặc sửa học kỳ, `endDate` được tính từ `startDate` và `totalWeeks`: tính đủ từng tuần 7 ngày, rồi kết thúc vào Chủ nhật cùng ngày hoặc kế tiếp lúc 23:59:59.999 giờ Việt Nam. API tự tính ngày này ngay cả khi request cũ còn gửi `endDate`; không cần migration mới. Các khoảng `weekRanges` phải tăng dần, không trùng và nằm trong `1-totalWeeks`.
+
+Admin có thể nhập `weekRanges` khi tạo hoặc sửa môn, ví dụ `[{"startWeek":1,"endWeek":4},{"startWeek":7,"endWeek":10}]`. Nếu không nhập (giá trị SQL NULL), môn dùng `weekRanges` của học kỳ như trước. Khoảng riêng thay thế khoảng chung, được giới hạn từ tuần 1 đến `totalWeeks` của học kỳ, tăng dần và không trùng; ngày học đầu tiên của môn phải nằm trong tuần đầu đã chọn. Các ngày thực tế vẫn không vượt ngày kết thúc học kỳ. Trang web admin nhận dạng ngắn `1-4, 7-10` và chuyển thành JSON cho API.
+
+Ngày học đầu tiên luôn phải thuộc học kỳ, kể cả khi môn dùng tuần chung. Khi gán giảng viên lúc tạo/sửa môn, nhập CSV hoặc đổi giảng viên của lớp, backend so các buổi học thực tế và từ chối lịch chồng giờ; các môn học khác tuần hoặc có giờ nối tiếp vẫn được phép. Thay đổi này không cần migration mới.
+
+Áp dụng migration `20261129120000_subject_week_ranges` vào database trước khi deploy backend mới. Snapshot demo đã được bổ sung cột mới với NULL cho các môn cũ; không cần seed lại database đang dùng. Lịch giảng web, lựa chọn buổi điểm danh, nhắc lịch và tổng buổi của lớp đọc khoảng tuần riêng; các môn cũ giữ lịch theo học kỳ.
+
 ## Chỉnh sửa trạng thái điểm danh trên web
 
 `PATCH /api/attendance/records/:recordId/status` nhận `status` (PRESENT, LATE, ABSENT, EXCUSED), `note` (1–500 ký tự), `expectedStatus` và `expectedUpdatedAt` lấy từ API bảng điểm danh. API chỉ cho admin hoặc giảng viên sở hữu phiên còn quản lý lớp; phiên phải ACTIVE/ENDED và bật allowManualReview. Khi bản ghi thay đổi trước khi lưu, trả HTTP 409 để client tải lại.
@@ -97,4 +107,4 @@ Mỗi thay đổi lưu AttendanceReview và AttendanceAuditLog trong cùng trans
 
 API thống kê sinh viên bổ sung statusCounts và attendanceRate; bỏ các phiên bị hủy/chưa mở khỏi thống kê. Tỷ lệ = (PRESENT + LATE) / (PRESENT + LATE + ABSENT + REJECTED), trả null nếu chưa có bản ghi để tính. EXCUSED, REVIEW và PENDING không nằm trong mẫu số. Tổng buổi trong danh sách lớp dùng chung bộ tính lịch với điểm danh để khớp tuần nghỉ và giờ Việt Nam.
 
-Không cần đổi Prisma schema. Cần deploy backend để frontend trên Render dùng được endpoint mới.
+Riêng API sửa trạng thái điểm danh không cần đổi Prisma schema; cần deploy backend để frontend trên Render dùng được endpoint mới.

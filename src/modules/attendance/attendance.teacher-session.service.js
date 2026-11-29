@@ -74,6 +74,7 @@ export const createTeacherSession = async (user, rawClassId, body = {}) => {
       startDate: true,
       startTime: true,
       endTime: true,
+      weekRanges: true,
       semester: { select: { startDate: true, endDate: true, weekRanges: true } },
     },
   });
@@ -167,6 +168,7 @@ export const getTeacherUpcomingLessonOptions = async (user, rawClassId, rawSubje
       startDate: true,
       startTime: true,
       endTime: true,
+      weekRanges: true,
       semester: { select: { startDate: true, endDate: true, weekRanges: true } },
     },
   });

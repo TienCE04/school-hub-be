@@ -2817,6 +2817,7 @@
         "startTime",
         "endTime",
         "startDate",
+        "weekRanges",
         "classId",
         "semesterId",
         "session"
@@ -2837,7 +2838,8 @@
           "startDate": "2026-11-01 17:00:00",
           "classId": 1,
           "semesterId": 1,
-          "session": "MORNING"
+          "session": "MORNING",
+          "weekRanges": null
         },
         {
           "id": 2,
@@ -2850,7 +2852,8 @@
           "startDate": "2026-11-05 17:00:00",
           "classId": 2,
           "semesterId": 1,
-          "session": "AFTERNOON"
+          "session": "AFTERNOON",
+          "weekRanges": null
         },
         {
           "id": 3,
@@ -2863,7 +2866,8 @@
           "startDate": "2026-11-08 17:00:00",
           "classId": 3,
           "semesterId": 1,
-          "session": "AFTERNOON"
+          "session": "AFTERNOON",
+          "weekRanges": null
         },
         {
           "id": 4,
@@ -2876,7 +2880,8 @@
           "startDate": "2026-11-02 17:00:00",
           "classId": 4,
           "semesterId": 1,
-          "session": "MORNING"
+          "session": "MORNING",
+          "weekRanges": null
         },
         {
           "id": 5,
@@ -2889,7 +2894,8 @@
           "startDate": "2026-11-03 17:00:00",
           "classId": 5,
           "semesterId": 1,
-          "session": "AFTERNOON"
+          "session": "AFTERNOON",
+          "weekRanges": null
         },
         {
           "id": 6,
@@ -2902,7 +2908,8 @@
           "startDate": "2026-11-04 17:00:00",
           "classId": 6,
           "semesterId": 1,
-          "session": "EVENING"
+          "session": "EVENING",
+          "weekRanges": null
         }
       ]
     },

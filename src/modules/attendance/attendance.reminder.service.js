@@ -38,6 +38,7 @@ export async function getClassReminderSchedule(user) {
       startDate: true,
       startTime: true,
       endTime: true,
+      weekRanges: true,
       class: { select: { code: true } },
       semester: { select: { startDate: true, endDate: true, weekRanges: true } },
     },

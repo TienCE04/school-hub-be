@@ -26,9 +26,10 @@ const atLocalTime = (dateText, timeText) => new Date(`${dateText}T${timeText}:00
 
 export const getSubjectLessonWindows = (subject) => {
   const semester = subject?.semester;
-  if (!subject?.startDate || !subject.startTime || !subject.endTime || !semester?.weekRanges) return [];
+  const configuredRanges = subject?.weekRanges ?? semester?.weekRanges;
+  if (!subject?.startDate || !subject.startTime || !subject.endTime || !Array.isArray(configuredRanges)) return [];
 
-  const ranges = semester.weekRanges
+  const ranges = configuredRanges
     .filter((range) => Number.isInteger(range?.startWeek) && Number.isInteger(range?.endWeek))
     .sort((left, right) => left.startWeek - right.startWeek);
   if (!ranges.length) return [];

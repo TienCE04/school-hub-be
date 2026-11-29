@@ -61,6 +61,7 @@ export const startTeacherSession = async (user, rawSessionId) => {
             startDate: true,
             startTime: true,
             endTime: true,
+            weekRanges: true,
             semester: { select: { startDate: true, endDate: true, weekRanges: true } },
           },
         },

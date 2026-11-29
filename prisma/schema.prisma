@@ -212,6 +212,7 @@ model Subject {
   startTime          DateTime
   endTime            DateTime
   startDate          DateTime
+  weekRanges         Json?
   classId            Int?                @unique
   semesterId         Int
   session            SessionType

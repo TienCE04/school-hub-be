@@ -406,9 +406,10 @@ export const findClassesByUserId = (userId, semesterId) => {
             select: {
               id: true,
               title: true,
-                startDate: true,
+              startDate: true,
               startTime: true,
               endTime: true,
+              weekRanges: true,
             },
           },
             semester: {

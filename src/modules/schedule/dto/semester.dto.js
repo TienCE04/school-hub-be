@@ -1,48 +1,54 @@
+const vietnamDay = (value) => new Date(value.getTime() + 7 * 60 * 60_000).toISOString().slice(0, 10);
+
+const normalizeSemesterStartDate = (value) => {
+  if (value == null || value === "") throw new Error("Invalid semester startDate");
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) throw new Error("Invalid semester startDate");
+  return new Date(`${vietnamDay(parsed)}T00:00:00+07:00`);
+};
+
+export const calculateSemesterEndDate = (startDate, totalWeeks) => {
+  if (!(startDate instanceof Date) || Number.isNaN(startDate.getTime())) throw new Error("Invalid semester startDate");
+  if (!Number.isSafeInteger(totalWeeks) || totalWeeks < 1) throw new Error("totalWeeks must be a positive integer");
+  const lastDay = new Date(`${vietnamDay(startDate)}T00:00:00Z`);
+  lastDay.setUTCDate(lastDay.getUTCDate() + totalWeeks * 7 - 1);
+  if (Number.isNaN(lastDay.getTime())) throw new Error("totalWeeks is too large");
+  lastDay.setUTCDate(lastDay.getUTCDate() + (7 - lastDay.getUTCDay()) % 7);
+  return new Date(`${lastDay.toISOString().slice(0, 10)}T23:59:59.999+07:00`);
+};
+
+const normalizeSemesterWeekRanges = (value, totalWeeks) => {
+  const ranges = value ?? [{ startWeek: 1, endWeek: totalWeeks }];
+  if (!Array.isArray(ranges) || ranges.length === 0) throw new Error("weekRanges must contain at least one week range");
+  let previousEnd = 0;
+  return ranges.map((range) => {
+    const startWeek = Array.isArray(range) ? range[0] : range?.startWeek;
+    const endWeek = Array.isArray(range) ? range[1] : range?.endWeek;
+    if (!Number.isInteger(startWeek) || !Number.isInteger(endWeek)
+      || startWeek < 1 || endWeek < startWeek || startWeek <= previousEnd || endWeek > totalWeeks) {
+      throw new Error(`weekRanges must be ordered, non-overlapping and within 1-${totalWeeks}`);
+    }
+    previousEnd = endWeek;
+    return { startWeek, endWeek };
+  });
+};
 
 export const createSemesterDto = (data) => {
-  const { semesterName, startDate, endDate } = data;
-  if (!String(semesterName || "").trim() || !startDate || !endDate) {
+  const { semesterName, startDate } = data;
+  if (!String(semesterName || "").trim() || !startDate || data.totalWeeks === undefined) {
     throw new Error("Missing required semester info");
   }
 
-  const parsedStartDate = new Date(startDate);
-  const parsedEndDate = new Date(endDate);
-  if (Number.isNaN(parsedStartDate.getTime()) || Number.isNaN(parsedEndDate.getTime())) {
-    throw new Error("Invalid semester dates");
-  }
-  if (parsedEndDate < parsedStartDate) throw new Error("endDate must be after startDate");
-
-  const calculatedTotalWeeks = Math.max(
-    1,
-    Math.ceil((parsedEndDate.getTime() - parsedStartDate.getTime() + 24 * 60 * 60 * 1000) / (7 * 24 * 60 * 60 * 1000)),
-  );
-  const totalWeeks = data.totalWeeks === undefined ? calculatedTotalWeeks : Number(data.totalWeeks);
-  if (!Number.isInteger(totalWeeks) || totalWeeks <= 0) {
-    throw new Error("totalWeeks must be a positive integer");
-  }
-
-  const weekRanges = data.weekRanges ?? [{ startWeek: 1, endWeek: totalWeeks }];
-  if (!Array.isArray(weekRanges)) {
-    throw new Error("weekRanges must be an array");
-  }
-
-  const normalizedWeekRanges = weekRanges.map((r) => {
-    if (Array.isArray(r)) {
-      const [startWeek, endWeek] = r;
-      return { startWeek, endWeek };
-    }
-    if (typeof r === "object" && r !== null) {
-      return { startWeek: r.startWeek, endWeek: r.endWeek };
-    }
-    throw new Error("Invalid weekRange format");
-  });
+  const parsedStartDate = normalizeSemesterStartDate(startDate);
+  const totalWeeks = Number(data.totalWeeks);
+  const endDate = calculateSemesterEndDate(parsedStartDate, totalWeeks);
 
   return {
     semesterName: String(semesterName).trim(),
     startDate: parsedStartDate,
-    endDate: parsedEndDate,
+    endDate,
     totalWeeks,
-    weekRanges: normalizedWeekRanges,
+    weekRanges: normalizeSemesterWeekRanges(data.weekRanges, totalWeeks),
   };
 };
 
@@ -51,33 +57,18 @@ export const updateSemesterDto = (data, currentSemester) => {
     ? currentSemester.semesterName
     : String(data.semesterName).trim();
   const nextStartDate = data.startDate === undefined
-    ? currentSemester.startDate
-    : new Date(data.startDate);
-  const nextEndDate = data.endDate === undefined
-    ? currentSemester.endDate
-    : new Date(data.endDate);
-
+    ? normalizeSemesterStartDate(currentSemester.startDate)
+    : normalizeSemesterStartDate(data.startDate);
   if (!nextName) throw new Error("semesterName is required");
-  if (Number.isNaN(nextStartDate.getTime()) || Number.isNaN(nextEndDate.getTime())) {
-    throw new Error("Invalid semester dates");
-  }
-  if (nextEndDate < nextStartDate) throw new Error("endDate must be after startDate");
-
-  const calculatedTotalWeeks = Math.max(
-    1,
-    Math.ceil((nextEndDate.getTime() - nextStartDate.getTime() + 24 * 60 * 60 * 1000) / (7 * 24 * 60 * 60 * 1000)),
-  );
-  const totalWeeks = data.totalWeeks === undefined ? calculatedTotalWeeks : Number(data.totalWeeks);
-  if (!Number.isInteger(totalWeeks) || totalWeeks <= 0) {
-    throw new Error("totalWeeks must be a positive integer");
-  }
+  const totalWeeks = data.totalWeeks === undefined ? currentSemester.totalWeeks : Number(data.totalWeeks);
+  const endDate = calculateSemesterEndDate(nextStartDate, totalWeeks);
 
   return {
     semesterName: nextName,
     startDate: nextStartDate,
-    endDate: nextEndDate,
+    endDate,
     totalWeeks,
-    weekRanges: data.weekRanges ?? [{ startWeek: 1, endWeek: totalWeeks }],
+    weekRanges: normalizeSemesterWeekRanges(data.weekRanges ?? currentSemester.weekRanges, totalWeeks),
   };
 };
 
@@ -91,6 +82,7 @@ export const createSubjectDto = (data) => {
     startTime,
     endTime,
     startDate,
+    weekRanges,
     teacherId,
     studentIds,
     classId
@@ -130,6 +122,7 @@ export const createSubjectDto = (data) => {
     startTime: parsedStartTime,
     endTime: parsedEndTime,
     startDate: parsedStartDate,
+    weekRanges: weekRanges === undefined ? null : weekRanges,
     teacherId: teacherId ? Number(teacherId) : undefined,
     studentIds: Array.isArray(studentIds) ? studentIds.map(Number) : [],
     classId: classId ? Number(classId) : undefined
@@ -137,7 +130,7 @@ export const createSubjectDto = (data) => {
 };
 
 export const updateSubjectDto = (data) => {
-  const allowed = ["title", "subjectCode", "classCode", "location", "session", "startTime", "endTime", "startDate", "classId", "teacherId", "studentIds"];
+  const allowed = ["title", "subjectCode", "classCode", "location", "session", "startTime", "endTime", "startDate", "weekRanges", "classId", "teacherId", "studentIds"];
   if (Object.keys(data).some((key) => !allowed.includes(key))) {
     throw new Error("Unsupported subject field");
   }
@@ -170,6 +163,7 @@ export const updateSubjectDto = (data) => {
       result[field] = parsed;
     }
   }
+  if (data.weekRanges !== undefined) result.weekRanges = data.weekRanges;
   if (result.startTime && result.endTime && result.endTime <= result.startTime) {
     throw new Error("endTime must be after startTime");
   }

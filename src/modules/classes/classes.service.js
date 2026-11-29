@@ -1,6 +1,7 @@
 import * as repo from "./classes.repository.js";
 import prisma from "../../config/prisma.js";
 import { getSubjectLessonWindows } from "../attendance/attendance.session-timing.js";
+import { assertTeacherScheduleAvailable, lockSubjectSchedule } from "../schedule/teacher-schedule-conflict.js";
 import { getIO } from "../../realtime/gateway/index.js";
 import { SOCKET_EVENTS } from "../../realtime/events/index.js";
 import { createSocketPayload } from "../../realtime/events/payload.js";
@@ -612,6 +613,17 @@ export const updateClass = async (classId, data, user) => {
   }
 
   return prisma.$transaction(async (tx) => {
+    if (hasTeacherChange) {
+      await lockSubjectSchedule(tx);
+      if (teacherId !== null && classObj.subject) {
+        const subject = await tx.subject.findUnique({
+          where: { id: classObj.subject.id },
+          include: { semester: true },
+        });
+        if (!subject) throw new Error("Subject not found");
+        await assertTeacherScheduleAvailable(tx, teacherId, subject, subject.id);
+      }
+    }
     const updated = Object.keys(updateData).length > 0
       ? await tx.class.update({ where: { id: classId }, data: updateData })
       : classObj;
@@ -644,7 +656,7 @@ export const updateClass = async (classId, data, user) => {
       }
     }
     return updated;
-  });
+  }, { maxWait: 10_000, timeout: 30_000 });
 };
 
 export const manageClassMembers = async (classId, data) => {
