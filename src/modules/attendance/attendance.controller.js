@@ -301,3 +301,11 @@ export const manualCheckInAttendanceRecord = async (req, res) => {
     return sendError(res, error);
   }
 };
+
+export const updateAttendanceRecordStatus = async (req, res) => {
+  try {
+    const result = await checkinService.updateAttendanceRecordStatus(req.user, req.params.recordId, req.body);
+    await notifyAttendanceRecordsChanged({ recordId: req.params.recordId });
+    return res.json(result);
+  } catch (error) { return sendError(res, error); }
+};

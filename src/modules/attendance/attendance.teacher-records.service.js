@@ -1,5 +1,5 @@
 import prisma from "../../config/prisma.js";
-import { getTeacherSessionDisplayStatus } from "./attendance.service.shared.js";
+import { assertClassManager, getTeacherSessionDisplayStatus } from "./attendance.service.shared.js";
 import {
   addAuditLog, badRequest, conflict, getSessionManager, notFound, parseId,
   RECORD_STATUSES, toIso,
@@ -10,12 +10,13 @@ export const getTeacherSessionRecords = async (user, rawSessionId, query = {}) =
   const page = query.page === undefined ? 1 : Number(query.page);
   const limit = query.limit === undefined ? 50 : Number(query.limit);
   const status = query.status ? String(query.status).trim().toUpperCase() : undefined;
+  const studentId = query.studentId === undefined ? undefined : parseId(query.studentId, "studentId");
   if (!Number.isInteger(page) || page < 1) throw badRequest("page must be a positive integer");
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw badRequest("limit must be an integer from 1 to 100");
   if (status && !RECORD_STATUSES.includes(status)) throw badRequest("Invalid attendance status");
 
   const session = await getSessionManager(prisma, user, sessionId);
-  const where = { sessionId, ...(status ? { status } : {}) };
+  const where = { sessionId, ...(status ? { status } : {}), ...(studentId ? { studentId } : {}) };
   const [total, records, grouped] = await Promise.all([
     prisma.attendanceRecord.count({ where }),
     prisma.attendanceRecord.findMany({
@@ -92,6 +93,7 @@ export const getTeacherSessionRecords = async (user, rawSessionId, query = {}) =
       endedAt: toIso(session.endedAt),
       status: session.status,
       participantCount: session._count.participants,
+      canEdit: ["ACTIVE", "ENDED"].includes(session.status) && !!session.config?.allowManualReview,
     },
     summary,
     records: records.map((record) => {
@@ -114,6 +116,7 @@ export const getTeacherSessionRecords = async (user, rawSessionId, query = {}) =
         reviewedAt: toIso(record.reviewedAt),
         reviewedBy: review?.reviewer?.name || null,
         reviewNote: record.reviewNote || null,
+        updatedAt: toIso(record.updatedAt),
         bleEvidence: bleEvidence ? {
           rssiMin: bleEvidence.rssiMin,
           rssiMax: bleEvidence.rssiMax,
@@ -142,6 +145,53 @@ export const getTeacherSessionRecords = async (user, rawSessionId, query = {}) =
     total,
     totalPages: Math.ceil(total / limit),
   };
+};
+
+export const updateAttendanceRecordStatus = async (user, rawRecordId, body = {}) => {
+  const recordId = parseId(rawRecordId, "recordId");
+  const status = String(body.status || "").trim().toUpperCase();
+  const expectedStatus = String(body.expectedStatus || "").trim().toUpperCase();
+  const expectedUpdatedAt = new Date(body.expectedUpdatedAt);
+  const note = String(body.note || "").trim();
+  if (!["PRESENT", "LATE", "ABSENT", "EXCUSED"].includes(status)) throw badRequest("Trạng thái điểm danh không hợp lệ");
+  if (!RECORD_STATUSES.includes(expectedStatus) || !body.expectedUpdatedAt || Number.isNaN(expectedUpdatedAt.getTime())) {
+    throw badRequest("Cần tải lại bản ghi điểm danh trước khi chỉnh sửa");
+  }
+  if (!note || note.length > 500) throw badRequest("Lý do chỉnh sửa phải có từ 1 đến 500 ký tự");
+
+  const now = new Date();
+  return prisma.$transaction(async (tx) => {
+    const record = await tx.attendanceRecord.findUnique({ where: { id: recordId } });
+    if (!record) throw notFound("Không tìm thấy bản ghi điểm danh");
+    const session = await getSessionManager(tx, user, record.sessionId);
+    await assertClassManager(tx, user, session.classId);
+    if (!["ACTIVE", "ENDED"].includes(session.status)) throw conflict("SESSION_NOT_EDITABLE", "Chỉ chỉnh sửa phiên đã bắt đầu hoặc đã kết thúc");
+    if (!session.config?.allowManualReview) throw conflict("MANUAL_REVIEW_DISABLED", "Phiên không cho phép chỉnh sửa thủ công");
+    if (record.status !== expectedStatus || record.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
+      throw conflict("RECORD_ALREADY_UPDATED", "Bản ghi đã thay đổi. Tải lại dữ liệu rồi thử lại.");
+    }
+    if (record.status === status) throw badRequest("Trạng thái mới phải khác trạng thái hiện tại");
+    const attended = ["PRESENT", "LATE"].includes(status);
+    const updated = await tx.attendanceRecord.updateMany({
+      where: { id: recordId, status: expectedStatus, updatedAt: expectedUpdatedAt },
+      data: { status, source: "MANUAL", checkedInAt: attended ? (record.checkedInAt || now) : null,
+        reviewedById: user.id, reviewedAt: now, reviewNote: note },
+    });
+    if (updated.count !== 1) throw conflict("RECORD_ALREADY_UPDATED", "Bản ghi đã thay đổi. Tải lại dữ liệu rồi thử lại.");
+    // The decision stores presence/non-presence; newStatus preserves the exact outcome.
+    const decision = status === "EXCUSED" ? "MARK_EXCUSED" : attended ? "MARK_PRESENT" : "MARK_ABSENT";
+    await tx.attendanceReview.create({ data: {
+      recordId, reviewerId: user.id, decision, note, previousStatus: record.status, newStatus: status,
+      previousVerificationStatus: record.verificationStatus, newVerificationStatus: record.verificationStatus,
+      reasonCode: "MANUAL_STATUS_CORRECTION",
+    } });
+    await addAuditLog(tx, { actorId: user.id, sessionId: record.sessionId, action: "REVIEW_RECORD",
+      entityType: "AttendanceRecord", entityId: recordId,
+      metadata: { decision, previousStatus: record.status, newStatus: status, reasonCode: "MANUAL_STATUS_CORRECTION" } });
+    const saved = await tx.attendanceRecord.findUnique({ where: { id: recordId } });
+    return { recordId, studentId: record.studentId, status, source: "MANUAL", verificationStatus: saved.verificationStatus,
+      reviewedById: user.id, reviewedAt: toIso(saved.reviewedAt), reviewNote: note, updatedAt: toIso(saved.updatedAt) };
+  });
 };
 
 export const getTeacherSessionDetail = async (user, rawSessionId) => {

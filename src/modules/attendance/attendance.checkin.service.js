@@ -10,6 +10,7 @@ export { submitFaceEvidence } from "./attendance.face-checkin.service.js";
 export {
   getTeacherSessionRecords, getTeacherSessionDetail, reviewAttendanceRecord,
   manualCheckInAttendanceRecord,
+  updateAttendanceRecordStatus,
 } from "./attendance.teacher-records.service.js";
 export { getTeacherClassStudentStats, getTeacherStudentRecords } from "./attendance.teacher-stats.service.js";
 export {

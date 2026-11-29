@@ -15,7 +15,7 @@ Sao chép `.env.example` thành `.env` và điền các biến môi trường c�
 ## Seed demo từ database hiện tại
 
 `seed_demo.js` đọc dữ liệu từ `prisma/seed-data/demo.snapshot.json`. Snapshot được
-đọc từ database ngày 28/11/2026, gồm 7 tài khoản, 6 lớp, 6 môn học, 7 phiên điểm
+đọc từ database ngày 28/11/2026, gồm 8 tài khoản (1 admin, 2 giảng viên, 5 sinh viên), 6 lớp, 6 môn học, 7 phiên điểm
 danh và 15 bản ghi điểm danh, cùng các thành viên, bài đăng, bình luận và lịch sử
 liên quan. Học kỳ `2026.1` bắt đầu ngày 01/11/2026 và kết thúc ngày 08/02/2027 lúc
 23:59 (giờ Việt Nam), có 14 tuần. ID và thời gian gốc được giữ nguyên; timestamp
@@ -67,14 +67,34 @@ khi ghi, thực hiện trong transaction và cập nhật sequence để ID mớ
 ID đã khôi phục. Không chạy seed chỉ để cập nhật học kỳ trên database đang dùng;
 migration `20261128120000_extend_2026_1_semester_two_weeks` dành cho thay đổi đó.
 
-Mật khẩu mặc định của 7 tài khoản là `SchoolHub@2026`; có thể đặt
+Mật khẩu mặc định của 8 tài khoản là `SchoolHub@2026`; có thể đặt
 `SCHOOL_HUB_DEMO_PASSWORD` để dùng mật khẩu demo khác. Nếu database demo có tên
 khác (ví dụ trên Render), đặt cả `SCHOOL_HUB_SEED_DATABASE` và
 `SCHOOL_HUB_RESET_CONFIRM` bằng đúng tên database đích; `DATABASE_URL` phải trỏ
 tới database đó.
 
-Kiểm tra khôi phục seed trên PostgreSQL tạm trong bộ nhớ, không dùng database thật:
+## Tài khoản admin và web quản lý
+
+Seed demo có admin tại email `admin@schoolhub.local`. Nếu đặt `SCHOOL_HUB_ADMIN_PASSWORD`, admin dùng mật khẩu riêng đó; nếu không, admin dùng mật khẩu demo chung. Seed chỉ dùng khi cần dựng lại toàn bộ dữ liệu demo.
+
+Để thêm admin vào database đã có dữ liệu, dùng `npm run admin:create`. Lệnh chỉ thêm tài khoản khi email chưa tồn tại, không reset database và không đổi mật khẩu tài khoản đã có. Có thể đặt `SCHOOL_HUB_ADMIN_EMAIL`, `SCHOOL_HUB_ADMIN_NAME`, `SCHOOL_HUB_ADMIN_PASSWORD` trước khi chạy. Nếu không đặt mật khẩu, chương trình sinh ngẫu nhiên và lưu vào `.admin-credentials.local.json` được Git bỏ qua.
+
+Để chọn một file kết nối riêng thay vì `.env`, lưu đầy đủ `DATABASE_URL=postgresql://…` trong `.env.render.local`, rồi chạy:
 
 ```powershell
-node --test test/seed-demo.test.js
+node scripts/create-admin.mjs --env-file=.env.render.local
 ```
+
+Không thêm file kết nối hoặc thông tin đăng nhập local vào Git. Admin đã tạo trực tiếp trên Render có mật khẩu ngẫu nhiên riêng; chạy lại seed sẽ thay mật khẩu theo cấu hình seed ở trên.
+
+Các sửa lỗi web cần backend mới: xóa tài khoản sẽ xóa refresh token trong cùng transaction, đặt lại mật khẩu thu hồi refresh token cũ, đổi giảng viên của lớp cập nhật cả môn học liên kết. Không cần thay đổi schema/migration cho các sửa lỗi này.
+
+## Chỉnh sửa trạng thái điểm danh trên web
+
+`PATCH /api/attendance/records/:recordId/status` nhận `status` (PRESENT, LATE, ABSENT, EXCUSED), `note` (1–500 ký tự), `expectedStatus` và `expectedUpdatedAt` lấy từ API bảng điểm danh. API chỉ cho admin hoặc giảng viên sở hữu phiên còn quản lý lớp; phiên phải ACTIVE/ENDED và bật allowManualReview. Khi bản ghi thay đổi trước khi lưu, trả HTTP 409 để client tải lại.
+
+Mỗi thay đổi lưu AttendanceReview và AttendanceAuditLog trong cùng transaction với bản ghi điểm danh. Chứng cứ/xác minh khuôn mặt và BLE được giữ nguyên; source chuyển MANUAL. Có phép dùng quyết định MARK_EXCUSED, có mặt/đi muộn dùng MARK_PRESENT, vắng dùng MARK_ABSENT; newStatus lưu trạng thái chính xác.
+
+API thống kê sinh viên bổ sung statusCounts và attendanceRate; bỏ các phiên bị hủy/chưa mở khỏi thống kê. Tỷ lệ = (PRESENT + LATE) / (PRESENT + LATE + ABSENT + REJECTED), trả null nếu chưa có bản ghi để tính. EXCUSED, REVIEW và PENDING không nằm trong mẫu số. Tổng buổi trong danh sách lớp dùng chung bộ tính lịch với điểm danh để khớp tuần nghỉ và giờ Việt Nam.
+
+Không cần đổi Prisma schema. Cần deploy backend để frontend trên Render dùng được endpoint mới.

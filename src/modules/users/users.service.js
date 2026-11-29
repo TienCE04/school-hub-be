@@ -226,9 +226,10 @@ export const resetPassword = async (id, newPassword) => {
   const saltRounds = 10;
   const hashedPassword = await bcrypt.hash(newPassword, saltRounds);
 
-  return prisma.user.update({
-    where: { id },
-    data: { password: hashedPassword }
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.user.update({ where: { id }, data: { password: hashedPassword } });
+    await tx.refreshToken.deleteMany({ where: { userId: id } });
+    return updated;
   });
 };
 
@@ -242,7 +243,13 @@ export const deleteUser = async (id, actorId) => {
     if (adminCount <= 1) throw new Error("At least one admin account must remain");
   }
 
-  return prisma.user.delete({
-    where: { id }
-  });
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await tx.refreshToken.deleteMany({ where: { userId: id } });
+      return tx.user.delete({ where: { id } });
+    });
+  } catch (error) {
+    if (error.code === 'P2003') throw new Error('Không thể xóa tài khoản đang có dữ liệu học tập hoặc lịch sử liên quan.', { cause: error });
+    throw error;
+  }
 };

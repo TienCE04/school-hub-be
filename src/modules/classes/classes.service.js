@@ -1,5 +1,6 @@
 import * as repo from "./classes.repository.js";
 import prisma from "../../config/prisma.js";
+import { getSubjectLessonWindows } from "../attendance/attendance.session-timing.js";
 import { getIO } from "../../realtime/gateway/index.js";
 import { SOCKET_EVENTS } from "../../realtime/events/index.js";
 import { createSocketPayload } from "../../realtime/events/payload.js";
@@ -495,28 +496,7 @@ export const getMyClasses = async (userId, semesterId) => {
 };
 
 const countSubjectTeachingWeeks = (subject, semester) => {
-  if (!subject?.startDate || !semester?.startDate || !semester?.endDate || !Array.isArray(semester.weekRanges)) return 0;
-  const toUtcDay = (value) => {
-    const date = new Date(value);
-    return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
-  };
-  const subjectStart = toUtcDay(subject.startDate);
-  const semesterStart = toUtcDay(semester.startDate);
-  const semesterEnd = toUtcDay(semester.endDate);
-  const ranges = semester.weekRanges
-    .filter((range) => Number.isInteger(range?.startWeek) && Number.isInteger(range?.endWeek))
-    .sort((left, right) => left.startWeek - right.startWeek);
-  if (!ranges.length) return 0;
-
-  const firstWeek = ranges[0].startWeek;
-  let total = 0;
-  for (const range of ranges) {
-    for (let week = range.startWeek; week <= range.endWeek; week += 1) {
-      const occurrence = subjectStart + (week - firstWeek) * 7 * 24 * 60 * 60 * 1000;
-      if (occurrence >= semesterStart && occurrence <= semesterEnd) total += 1;
-    }
-  }
-  return total;
+  return getSubjectLessonWindows({ ...subject, semester }).length;
 };
 
 export const getStudentClassesBySemester = async (userId, semesterId) => {
@@ -622,6 +602,7 @@ export const updateClass = async (classId, data, user) => {
   }
 
   const hasTeacherChange = Object.prototype.hasOwnProperty.call(data, "teacherId");
+  if (hasTeacherChange && user.role !== "ADMIN") throw new Error("Only admin can reassign a class teacher");
   let teacherId = null;
   if (hasTeacherChange && data.teacherId !== null && data.teacherId !== undefined) {
     teacherId = Number(data.teacherId);
@@ -656,6 +637,10 @@ export const updateClass = async (classId, data, user) => {
           data: [{ classId, userId: teacherId }],
           skipDuplicates: true,
         });
+      }
+      if (classObj.subject) {
+        await tx.subjectMember.deleteMany({ where: { subjectId: classObj.subject.id, user: { role: "TEACHER" } } });
+        if (teacherId !== null) await tx.subjectMember.create({ data: { subjectId: classObj.subject.id, userId: teacherId } });
       }
     }
     return updated;

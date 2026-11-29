@@ -16,7 +16,8 @@
     "RefreshToken and DeviceToken rows are excluded.",
     "FaceProfile and encrypted FaceEmbeddingSample rows are preserved; the source ATTENDANCE_FACE_ENCRYPTION_KEY_BASE64 is required separately.",
     "Device secrets, BLE token hashes, face evidence URLs and precise locations are cleared.",
-    "Challenges are replaced with consumed demo challenges; credential fields in audit metadata are cleared."
+    "Challenges are replaced with consumed demo challenges; credential fields in audit metadata are cleared.",
+    "Added first ADMIN account; passwords are supplied by the seed environment, never exported."
   ],
   "tables": {
     "Attachment": {
@@ -3154,7 +3155,7 @@
       "rows": []
     },
     "User": {
-      "sourceCount": 7,
+      "sourceCount": 8,
       "columns": [
         "id",
         "name",
@@ -3237,6 +3238,16 @@
           "role": "STUDENT",
           "createdAt": "2026-11-05 15:10:47.605",
           "updatedAt": "2026-11-05 15:10:47.605"
+        },
+        {
+          "id": 8,
+          "name": "School Hub Admin",
+          "role": "ADMIN",
+          "email": "admin@schoolhub.local",
+          "avatar": null,
+          "createdAt": "2026-11-28T04:03:00.407",
+          "updatedAt": "2026-11-28T04:03:00.407",
+          "studentCode": null
         }
       ]
     }

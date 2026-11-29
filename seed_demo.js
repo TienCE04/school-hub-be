@@ -69,6 +69,7 @@ export async function restoreDemoSnapshot(client, snapshot, {
   database = snapshot.source.database,
   confirmation = process.env.SCHOOL_HUB_RESET_CONFIRM,
   password = process.env.SCHOOL_HUB_DEMO_PASSWORD || "SchoolHub@2026",
+  adminPassword = process.env.SCHOOL_HUB_ADMIN_PASSWORD || password,
   faceEncryptionKey = process.env.ATTENDANCE_FACE_ENCRYPTION_KEY_BASE64,
 } = {}) {
   validateSnapshot(snapshot);
@@ -79,6 +80,7 @@ export async function restoreDemoSnapshot(client, snapshot, {
   verifyFaceSnapshot(snapshot, faceEncryptionKey);
   const order = insertionOrder(snapshot.tables);
   const passwordHash = await bcrypt.hash(password, 10);
+  const adminPasswordHash = adminPassword === password ? passwordHash : await bcrypt.hash(adminPassword, 12);
   await client.query("BEGIN");
   try {
     await client.query("SET LOCAL TIME ZONE 'UTC'");
@@ -119,7 +121,7 @@ export async function restoreDemoSnapshot(client, snapshot, {
     for (const name of order) {
       const table = snapshot.tables[name];
       const rows = name === "User"
-        ? table.rows.map((row) => ({ ...row, password: passwordHash }))
+        ? table.rows.map((row) => ({ ...row, password: row.role === "ADMIN" ? adminPasswordHash : passwordHash }))
         : table.rows;
       if (rows.length) {
         const columns = table.columns.map(quote).join(", ");

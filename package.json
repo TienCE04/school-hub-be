@@ -13,7 +13,7 @@
     "seed:demo": "node seed_demo.js",
     "seed:demo:export": "node scripts/export-demo-seed.mjs",
     "seed:demo:check": "node seed_demo.js --check",
-    "test:attendance": "node --test test/attendance.e2e.test.js"
+    "admin:create": "node scripts/create-admin.mjs"
   },
   "repository": {
     "type": "git",
@@ -45,8 +45,6 @@
     "socket.io": "^4.8.3"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "0.4.1",
-    "@electric-sql/pglite-socket": "0.1.1",
     "@types/node": "^25.6.0",
     "nodemon": "^3.1.14",
     "prisma": "^7.7.0"

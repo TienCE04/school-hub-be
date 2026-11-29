@@ -215,11 +215,11 @@ export const getTeacherClassSessions = async (user, rawClassId, query = {}) => {
   }) : [];
   const countBySession = new Map(counts.map((count) => [count.sessionId, count._count._all]));
   const now = new Date();
-  return sessions.map((session) => toTeacherSessionDto({
+  return sessions.map((session) => ({ ...toTeacherSessionDto({
     ...session,
     status: getTeacherSessionDisplayStatus(session, now),
     countCheckIn: countBySession.get(session.id) || 0,
-  }));
+  }), canManage: user.role === "ADMIN" || session.teacherId === user.id }));
 };
 
 export const deleteTeacherSession = async (user, rawSessionId) => {

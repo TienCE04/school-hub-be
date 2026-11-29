@@ -34,6 +34,7 @@ router.get("/sessions/:sessionId", authenticate, authorize(["TEACHER", "ADMIN"])
 router.get("/sessions/:sessionId/records", authenticate, authorize(["TEACHER", "ADMIN"]), controller.getTeacherSessionRecords);
 router.patch("/records/:recordId/review", authenticate, authorize(["TEACHER", "ADMIN"]), controller.reviewAttendanceRecord);
 router.patch("/records/:recordId/manual-check-in", authenticate, authorize(["TEACHER", "ADMIN"]), controller.manualCheckInAttendanceRecord);
+router.patch("/records/:recordId/status", authenticate, authorize(["TEACHER", "ADMIN"]), controller.updateAttendanceRecordStatus);
 router.post("/sessions/:sessionId/start", authenticate, authorize(["TEACHER", "ADMIN"]), controller.startTeacherSession);
 router.post("/sessions/:sessionId/ble-token", authenticate, authorize(["TEACHER", "ADMIN"]), controller.rotateTeacherSessionBleToken);
 router.post("/sessions/:sessionId/end", authenticate, authorize(["TEACHER", "ADMIN"]), controller.endTeacherSession);
