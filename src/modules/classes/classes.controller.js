@@ -97,11 +97,31 @@ export const createComment = async (req, res) => {
   }
 };
 
+export const updateComment = async (req, res) => {
+  try {
+    const postId = Number(req.params.postId);
+    const commentId = Number(req.params.commentId);
+    if (!Number.isSafeInteger(postId) || postId <= 0 || !Number.isSafeInteger(commentId) || commentId <= 0) {
+      return res.status(400).json({ message: "Invalid post or comment ID" });
+    }
+    if (typeof req.body?.content !== "string" || !req.body.content.trim()) {
+      return res.status(400).json({ message: "Comment content is required" });
+    }
+    const result = await service.updateComment(postId, commentId, req.user, req.body.content.trim());
+    res.json(result);
+  } catch (e) {
+    res.status(400).json({ message: e.message });
+  }
+};
+
 export const deleteComment = async (req, res) => {
   try {
-    const commentId = parseInt(req.params.commentId);
-    if (isNaN(commentId)) return res.status(400).json({ message: "Invalid comment ID" });
-    const result = await service.deleteComment(commentId, req.user);
+    const postId = Number(req.params.postId);
+    const commentId = Number(req.params.commentId);
+    if (!Number.isSafeInteger(postId) || postId <= 0 || !Number.isSafeInteger(commentId) || commentId <= 0) {
+      return res.status(400).json({ message: "Invalid post or comment ID" });
+    }
+    const result = await service.deleteComment(postId, commentId, req.user);
     res.json(result);
   } catch (e) {
     res.status(400).json({ message: e.message });

@@ -19,6 +19,7 @@ export const SOCKET_EVENTS = {
   SUBMISSION_GRADED: 'submission_graded',
 
   COMMENT_ADDED: 'comment_added',
+  COMMENT_UPDATED: 'comment_updated',
   COMMENT_DELETED: 'comment_deleted',
 
   MESSAGE_RECEIVED: 'message_received',

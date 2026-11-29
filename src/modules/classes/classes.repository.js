@@ -331,6 +331,12 @@ export const findCommentById = (commentId) => {
   });
 };
 
+export const updateComment = (commentId, content) => prisma.comment.update({
+  where: { id: commentId },
+  data: { content },
+  include: { author: { select: publicUserSelect }, attachments: true },
+});
+
 export const deleteComment = (commentId) => {
   return prisma.comment.delete({
     where: { id: commentId }

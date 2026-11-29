@@ -28,6 +28,7 @@ router.put('/posts/:postId', authenticate, authorize(['TEACHER', 'STUDENT', 'ADM
 router.delete('/posts/:postId', authenticate, authorize(['TEACHER', 'STUDENT', 'ADMIN']), controller.deletePost);
 
 router.post('/posts/:postId/comments', authenticate, controller.createComment);
+router.put('/posts/:postId/comments/:commentId', authenticate, controller.updateComment);
 router.delete('/posts/:postId/comments/:commentId', authenticate, controller.deleteComment);
 router.get('/:classCode/posts/:postId/stats', authenticate, authorize(['TEACHER', 'ADMIN']), controller.getAssignmentStats);
 router.get(

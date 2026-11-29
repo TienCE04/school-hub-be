@@ -298,9 +298,34 @@ export const createComment = async (postId, user, content, attachments) => {
   return comment;
 };
 
-export const deleteComment = async (commentId, user) => {
+export const updateComment = async (postId, commentId, user, content) => {
   const comment = await repo.findCommentById(commentId);
-  if (!comment) throw new Error("Comment not found");
+  if (!comment || comment.postId !== postId) throw new Error("Comment not found in this post");
+  await assertClassMember(user, comment.post.classId);
+  if (comment.authorId !== user.id && user.role !== "ADMIN") {
+    throw new Error("Permission denied to edit this comment");
+  }
+
+  const updated = await repo.updateComment(commentId, content);
+  try {
+    const io = getIO();
+    const payload = createSocketPayload("comment", SOCKET_EVENTS.COMMENT_UPDATED, {
+      commentId: commentId.toString(),
+      postId: postId.toString(),
+      classId: comment.post.classId.toString(),
+      classCode: comment.post.class.code,
+      action: "updated",
+    });
+    io.to(`class:${comment.post.classId}`).emit(SOCKET_EVENTS.COMMENT_UPDATED, payload);
+  } catch (err) {
+    console.error("Socket error on updateComment:", err);
+  }
+  return updated;
+};
+
+export const deleteComment = async (postId, commentId, user) => {
+  const comment = await repo.findCommentById(commentId);
+  if (!comment || comment.postId !== postId) throw new Error("Comment not found in this post");
   await assertClassMember(user, comment.post.classId);
 
   if (comment.authorId !== user.id && user.role !== "ADMIN") {
