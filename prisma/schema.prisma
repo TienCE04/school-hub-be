@@ -390,6 +390,7 @@ model AttendanceSession {
   @@index([classId, attendanceDate])
   @@index([teacherId, startsAt])
   @@index([status, expiresAt])
+  @@index([status, startsAt])
   @@index([status, reminderAt])
 }
 

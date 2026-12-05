@@ -26,10 +26,10 @@ export const submitFaceEvidence = async (studentId, rawAttemptId, body = {}) => 
   if (qualityScore !== null && (!Number.isFinite(qualityScore) || qualityScore < 0 || qualityScore > 1)) {
     throw badRequest("qualityScore must be between 0 and 1");
   }
-  const now = new Date();
 
   return prisma.$transaction(async (tx) => {
     const attempt = await getStudentAttempt(tx, studentId, attemptId);
+    const now = new Date();
     const { record, faceVerification, bleEvidence } = attempt;
     const session = record.session;
     if (faceVerification) {

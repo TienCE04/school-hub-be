@@ -5,10 +5,7 @@ import prisma from './config/prisma.js';
 
 import { initSocket } from './realtime/gateway/index.js';
 import { initFirebase } from './config/firebase.js';
-import {
-  finalizeExpiredAttendanceSessions,
-  startDueAttendanceSessions,
-} from './modules/attendance/attendance.service.js';
+import { attendanceScheduler } from './modules/attendance/attendance.scheduler.js';
 import {
   purgeExpiredAttendanceFaceEvidence,
   purgeExpiredFaceProfiles,
@@ -32,32 +29,9 @@ async function startServer() {
     // Initialize Firebase Admin
     initFirebase();
 
-    // User-facing reminder notifications are scheduled locally by the Android app.
-    // This timer only starts attendance sessions at their scheduled time.
-    let startingScheduledSessions = false;
-    const startScheduledSessions = async () => {
-      if (startingScheduledSessions) return;
-      startingScheduledSessions = true;
-      try {
-        await startDueAttendanceSessions();
-      } catch (error) {
-        console.error("Scheduled attendance start failed:", error);
-      } finally {
-        startingScheduledSessions = false;
-      }
-    };
-    startScheduledSessions();
-    const attendanceStartTimer = setInterval(startScheduledSessions, 5_000);
-    attendanceStartTimer.unref();
-
-    const finalizeExpiredSessions = () => {
-      finalizeExpiredAttendanceSessions().catch((error) => {
-        console.error("Attendance expiry finalization failed:", error);
-      });
-    };
-    finalizeExpiredSessions();
-    const attendanceExpiryTimer = setInterval(finalizeExpiredSessions, 30_000);
-    attendanceExpiryTimer.unref();
+    // One adaptive deadline timer plus one 60-second recovery watchdog.
+    attendanceScheduler.start();
+    server.once("close", () => attendanceScheduler.stop());
 
     const purgeExpiredFaceSamples = () => {
       purgeExpiredFaceProfiles().catch((error) => {

@@ -157,6 +157,11 @@ export const getSessionManager = async (tx, user, sessionId) => {
 };
 
 export const getStudentAttempt = async (tx, userId, attemptId) => {
+  const owner = await tx.attendanceAttempt.findUnique({
+    where: { id: attemptId }, select: { record: { select: { studentId: true, sessionId: true } } },
+  });
+  if (!owner || owner.record.studentId !== userId) throw notFound("Không tìm thấy lần điểm danh");
+  await tx.$queryRaw`SELECT "id" FROM "AttendanceSession" WHERE "id" = ${owner.record.sessionId} FOR SHARE`;
   const attempt = await tx.attendanceAttempt.findUnique({
     where: { id: attemptId },
     include: {

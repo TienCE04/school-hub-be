@@ -1,3 +1,4 @@
+import { attendanceScheduleEvents } from "./attendance.scheduler-events.js";
 import prisma from "../../config/prisma.js";
 import { notifyAttendanceRecordsChanged, invalidateReminderSchedule, notifyAttendanceOpened } from "./attendance.realtime.js";
 import { hashToken } from "../../shared/utils/hash.js";
@@ -195,8 +196,10 @@ export const startTeacherSession = async (user, rawSessionId) => {
     };
   });
 
+  attendanceScheduleEvents.emit("changed");
   invalidateReminderSchedule(result.classId, result.teacherId);
-  await notifyAttendanceOpened(result.sessionId);
+  // Push delivery must not hold up other sessions scheduled for the same time.
+  void notifyAttendanceOpened(result.sessionId);
   return {
     sessionId: result.sessionId,
     status: "ACTIVE",
@@ -304,7 +307,8 @@ export const endTeacherSession = async (user, rawSessionId) => {
     if (!session) throw notFound("Không tìm thấy phiên điểm danh");
     await assertSessionManager(tx, user, session);
     if (session.status === "ENDED") {
-      return { status: "ENDED", absentCount: 0, endedAt: toIso(session.endedAt) };
+      const absentCount = await tx.attendanceRecord.count({ where: { sessionId, status: "ABSENT" } });
+      return { status: "ENDED", absentCount, endedAt: toIso(session.endedAt) };
     }
     if (session.status !== "ACTIVE") {
       throw conflict("SESSION_NOT_ACTIVE", "Chỉ có thể kết thúc phiên đang hoạt động");
@@ -318,6 +322,7 @@ export const endTeacherSession = async (user, rawSessionId) => {
       endedAt: toIso(updated.endedAt),
     };
   });
+  attendanceScheduleEvents.emit("changed");
   return { sessionId, ...result };
 };
 
@@ -343,21 +348,19 @@ export const startDueAttendanceSessions = async () => {
       scheduledStartRetries.delete(session.id);
       await notifyAttendanceRecordsChanged({ sessionId: session.id });
     } catch (error) {
-      if (error.code === "SESSION_NOT_STARTABLE") {
-        scheduledStartRetries.delete(session.id);
-      } else {
-        scheduledStartRetries.set(session.id, { retryAt: Date.now() + 60_000, code: error.code });
-        if (previousFailure && previousFailure.code === error.code) continue;
-        console.error(`Unable to start scheduled attendance session ${session.id}:`, error);
-      }
+      // A still-scheduled row must always get a future deadline on failure;
+      // otherwise an overdue start can cause a zero-delay scheduler loop.
+      scheduledStartRetries.set(session.id, { retryAt: Date.now() + 10_000, code: error.code });
+      if (previousFailure && previousFailure.code === error.code) continue;
+      console.error(`Unable to start scheduled attendance session ${session.id}:`, error);
     }
   }
 };
 
-export const finalizeExpiredAttendanceSessions = async () => {
+export const finalizeExpiredAttendanceSessions = async (scope = {}) => {
   const now = new Date();
   const expired = await prisma.attendanceSession.findMany({
-    where: { status: "ACTIVE", expiresAt: { lte: now } },
+    where: { ...scope, status: "ACTIVE", expiresAt: { lte: now } },
     select: { id: true },
   });
 
@@ -373,5 +376,28 @@ export const finalizeExpiredAttendanceSessions = async () => {
       await notifyAttendanceRecordsChanged({ sessionId: id });
     }
   }
+  if (finalizedCount > 0) attendanceScheduleEvents.emit("changed");
   return finalizedCount;
+};
+
+// Use indexes to find the next boundary rather than counting down or keeping
+// one timeout per session. Failed starts retain a bounded retry deadline.
+export const getNextAttendanceDeadline = async () => {
+  const now = new Date();
+  const [active, scheduled] = await Promise.all([
+    prisma.attendanceSession.findFirst({
+      where: { status: "ACTIVE" }, orderBy: { expiresAt: "asc" }, select: { expiresAt: true },
+    }),
+    prisma.attendanceSession.findFirst({
+      where: {
+        status: "SCHEDULED", startsAt: { not: null }, expiresAt: { gt: now },
+        ...(scheduledStartRetries.size ? { id: { notIn: [...scheduledStartRetries.keys()] } } : {}),
+      },
+      orderBy: { startsAt: "asc" }, select: { startsAt: true },
+    }),
+  ]);
+  const deadlines = [active?.expiresAt?.getTime(), scheduled?.startsAt?.getTime(),
+    ...[...scheduledStartRetries.values()].map((failure) => failure.retryAt)]
+    .filter((value) => value != null);
+  return deadlines.length ? Math.min(...deadlines) : null;
 };

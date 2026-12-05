@@ -26,9 +26,10 @@ export const createStudentAttendanceAttempt = async (studentId, rawSessionId, bo
     return getAttemptResponse(previous, previous.record.session.status, true);
   }
 
-  const now = new Date();
   try {
     const attempt = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "AttendanceSession" WHERE "id" = ${sessionId} FOR SHARE`;
+      const now = new Date();
       const session = await tx.attendanceSession.findUnique({
         where: { id: sessionId },
         include: { config: true },
@@ -136,9 +137,9 @@ export const createStudentAttendanceAttempt = async (studentId, rawSessionId, bo
 
 export const cancelStudentAttendanceAttempt = async (studentId, rawAttemptId) => {
   const attemptId = parseId(rawAttemptId, "attemptId");
-  const now = new Date();
   return prisma.$transaction(async (tx) => {
     const attempt = await getStudentAttempt(tx, studentId, attemptId);
+    const now = new Date();
     if (attempt.status !== "RECEIVED" && attempt.status !== "VERIFYING") {
       return { attemptId, status: attempt.status, cancelled: false };
     }

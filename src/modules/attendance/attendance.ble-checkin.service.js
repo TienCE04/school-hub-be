@@ -37,9 +37,9 @@ export const submitBleEvidence = async (studentId, rawAttemptId, body = {}) => {
   const lastSeenAt = parseDateTime(body.lastSeenAt, "lastSeenAt", { optional: true });
   if (firstSeenAt && lastSeenAt && firstSeenAt > lastSeenAt) throw badRequest("firstSeenAt must be before lastSeenAt");
 
-  const now = new Date();
   return prisma.$transaction(async (tx) => {
     const attempt = await getStudentAttempt(tx, studentId, attemptId);
+    const now = new Date();
     const session = attempt.record.session;
     const record = attempt.record;
     if (faceVerificationMode === "CAPTURE" && session.config?.faceLivenessRequired !== false) {

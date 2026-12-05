@@ -5,6 +5,8 @@ import { SOCKET_EVENTS } from "../events/index.js";
 import { verifyToken } from "../../shared/utils/jwt.js";
 import prisma from "../../config/prisma.js";
 
+import { registerAttendanceRooms } from "./attendance.rooms.js";
+
 let io;
 
 export const initSocket = (server) => {
@@ -43,6 +45,8 @@ export const initSocket = (server) => {
 
   io.on(SOCKET_EVENTS.CONNECT, async (socket) => {
     console.log(`User connected: ${socket.user?.id} (Socket ID: ${socket.id})`);
+
+    registerAttendanceRooms(socket, prisma);
 
     // Join a room specific to the user for direct messages/notifications
     if (socket.user?.id) {

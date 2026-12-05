@@ -1,3 +1,4 @@
+import { attendanceScheduleEvents } from "./attendance.scheduler-events.js";
 import crypto from "node:crypto";
 import prisma from "../../config/prisma.js";
 import { invalidateReminderSchedule } from "./attendance.realtime.js";
@@ -150,6 +151,7 @@ export const createTeacherSession = async (user, rawClassId, body = {}) => {
     return session;
   });
 
+  attendanceScheduleEvents.emit("changed");
   return toTeacherSessionDto(created);
 };
 
@@ -272,5 +274,6 @@ export const deleteTeacherSession = async (user, rawSessionId) => {
   });
 
   if (result.wasScheduled) invalidateReminderSchedule(result.classId, result.teacherId);
+  attendanceScheduleEvents.emit("changed");
   return { sessionId: result.sessionId, deleted: true };
 };

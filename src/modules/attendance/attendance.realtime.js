@@ -133,7 +133,8 @@ export const notifyAttendanceRecordsChanged = async ({ sessionId, recordId, atte
     }
     if (!session) return;
     const event = SOCKET_EVENTS.ATTENDANCE_RECORDS_CHANGED;
-    getIO().to(`user:${session.teacherId}`).emit(event, createSocketPayload("attendance", event, {
+    // Union delivery keeps older apps working and sends only one event to sockets in both rooms.
+    getIO().to(`attendance:${session.id}`).to(`user:${session.teacherId}`).emit(event, createSocketPayload("attendance", event, {
       sessionId: session.id, classId: session.classId,
     }));
   } catch (error) {
