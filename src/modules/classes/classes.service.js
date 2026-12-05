@@ -401,31 +401,32 @@ export const createClass = async (data, user) => {
     }
   }
 
-  // Find if there is a Subject with this classCode
-  const subject = await prisma.subject.findFirst({
+  // A schedule code can represent several meeting rows for the same class.
+  const scheduleSubjects = await prisma.subject.findMany({
     where: { classCode: code, semesterId: data.semesterId },
-    include: { members: true }
+    include: { members: true },
+    orderBy: { id: "asc" },
   });
+  const assignedScheduleSubjects = user?.role === "TEACHER"
+    ? scheduleSubjects.filter((item) => item.members.some((member) => member.userId === user.id))
+    : scheduleSubjects;
 
-  if (subject && subject.classId) {
+  if (user?.role === "TEACHER" && scheduleSubjects.length > 0 && assignedScheduleSubjects.length === 0) {
+    throw new Error("You can only create a class from a schedule assigned to you");
+  }
+
+  if (assignedScheduleSubjects.some((item) => item.classId)) {
     throw new Error("This subject already has an associated class");
   }
+  const subject = assignedScheduleSubjects[0];
 
   const { code: _code, ...restData } = data; // Remove code from data to avoid conflict if any
 
   // Prepare members for the Class
-  // Automatically add the creator (user) and all Subject members to the Class
-  const membersToCreate = [];
-  if (user) {
-    membersToCreate.push({ userId: user.id });
-  }
-  if (subject && subject.members) {
-    subject.members.forEach((m) => {
-      if (!user || m.userId !== user.id) {
-        membersToCreate.push({ userId: m.userId });
-      }
-    });
-  }
+  // Add the creator and every member from the matching assigned schedule rows.
+  const memberIds = new Set(user ? [user.id] : []);
+  assignedScheduleSubjects.forEach((item) => item.members.forEach((member) => memberIds.add(member.userId)));
+  const membersToCreate = [...memberIds].map((userId) => ({ userId }));
 
   const newClass = await prisma.$transaction(async (tx) => {
     const createdClass = await tx.class.create({
