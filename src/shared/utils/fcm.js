@@ -73,7 +73,9 @@ export const mapPayloadToAndroidData = async (payload) => {
     return null; // Edits, receipts and invalidations are not user notifications.
   }
   if (data.grade !== undefined && data.grade !== null) data.content += `\nĐiểm: ${data.grade}`;
-  if (data.classCode && !String(data.content).includes(data.classCode)) data.content = `${data.classCode} · ${data.content}`;
+  if (!["post", "comment"].includes(payload.type) && data.classCode && !String(data.content).includes(data.classCode)) {
+    data.content = `${data.classCode} · ${data.content}`;
+  }
   for (const key of Object.keys(data)) {
     if (data[key] === null || data[key] === undefined) delete data[key];
     else data[key] = String(data[key]);

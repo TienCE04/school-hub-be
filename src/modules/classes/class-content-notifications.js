@@ -2,6 +2,7 @@ import prisma from "../../config/prisma.js";
 import { getIO } from "../../realtime/gateway/index.js";
 import { sendPushNotificationToUsers } from "../../shared/utils/fcm.js";
 import { createSocketPayload } from "../../realtime/events/payload.js";
+import { SOCKET_EVENTS } from "../../realtime/events/index.js";
 
 const iso = value => value ? new Date(value).toISOString() : null;
 const preview = value => String(value || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 500);
@@ -27,7 +28,9 @@ export const buildClassContentNotification = ({ post, comment, actor, classInfo,
     subjectName: String(classInfo.subject?.title || "").slice(0, 120),
     actorId: String(actor.id), actorName, authorId: String(actor.id), avatar: actor.avatar || "",
     postTitle: post.title.slice(0, 160), title: `${actorName} ${verb}: ${post.title}`.slice(0, 160),
-    content: [classInfo.name && `${classInfo.name} (${classInfo.code})`, excerpt].filter(Boolean).join(" · "),
+    content: assignment
+      ? [classInfo.name && `${classInfo.name} (${classInfo.code})`, excerpt].filter(Boolean).join(" · ")
+      : excerpt,
     preview: excerpt, attachmentCount: entity.attachments?.length || 0,
     dueDate: iso(post.dueDate), createdAt: eventTime, eventTime,
   });
@@ -44,14 +47,42 @@ export const createClassContentPublisher = ({ database = prisma, ioProvider = ge
         where: { id: actor.id }, select: { id: true, name: true, avatar: true },
       });
       const payload = buildClassContentNotification({ post, comment, actor: actorInfo || actor, classInfo, action });
-      // Socket failure must not prevent delivery to background/offline devices.
-      try { ioProvider().to(`class:${post.classId}`).emit(payload.event, payload); }
-      catch (error) { console.error("Content socket delivery failed:", error.message); }
+      let io = null;
+      try {
+        io = ioProvider();
+        // Class-room events keep the visible class feed in sync.
+        io.to(`class:${post.classId}`).emit(payload.event, payload);
+      } catch (error) {
+        console.error("Content socket delivery failed:", error.message);
+      }
       const members = await database.classMember.findMany({
         where: { classId: post.classId, status: "ACTIVE", userId: { not: actor.id } }, select: { userId: true },
       });
       const recipients = [...new Set(members.map(member => member.userId))];
-      if (recipients.length) await push(recipients, payload);
+      const offlineRecipients = [];
+      for (const userId of recipients) {
+        const connected = io?.sockets?.adapter?.rooms?.get(`user:${userId}`)?.size > 0;
+        if (!connected) {
+          offlineRecipients.push(userId);
+          continue;
+        }
+
+        try {
+          const notification = createSocketPayload("notification", SOCKET_EVENTS.NOTIFICATION_RECEIVED, {
+            ...payload.data,
+            id: payload.data.notificationId,
+            notificationType: payload.type === "assignment" ? "Assignment" : "Post",
+          });
+          io.to(`user:${userId}`).emit(SOCKET_EVENTS.NOTIFICATION_RECEIVED, notification);
+        } catch (error) {
+          console.error(`Content socket notification failed for user ${userId}:`, error.message);
+          offlineRecipients.push(userId);
+        }
+      }
+
+      // Deliver through one transport per recipient to avoid a socket notification
+      // and an FCM notification being shown for the same post event.
+      if (offlineRecipients.length) await push(offlineRecipients, payload);
       return payload;
     } catch (error) {
       console.error("Content notification delivery failed:", error.message);
