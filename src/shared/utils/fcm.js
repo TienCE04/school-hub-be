@@ -46,16 +46,18 @@ export const mapPayloadToAndroidData = async (payload) => {
       avatar: body.sender?.avatar || "", senderId: body.senderId,
       conversationId: body.conversationId,
     });
-  } else if (["post", "assignment"].includes(payload.type) && ["post_created", "assignment_created"].includes(payload.event)) {
+  } else if (["post", "assignment", "comment"].includes(payload.type)
+      && ["post_created", "post_updated", "assignment_created", "assignment_updated", "comment_added", "comment_updated"].includes(payload.event)) {
     const assignment = payload.type === "assignment";
     Object.assign(data, {
-      notificationId: `${payload.type}:${assignment ? body.assignmentId : body.postId}`,
+      notificationId: body.notificationId || `${payload.type}:${assignment ? body.assignmentId : body.postId}:${payload.event}:${body.createdAt || ""}`,
       type: assignment ? NOTIFICATION_CATEGORIES.ASSIGNMENT : NOTIFICATION_CATEGORIES.POST,
       title: body.title || (assignment ? "Bài tập mới" : "Bài đăng mới"),
       content: body.content || body.preview || (assignment ? "Mở để xem nội dung và hạn nộp bài tập." : "Mở để xem nội dung bài đăng."),
       avatar: body.avatar || "",
     });
-    copyScalarFields(body, data, ["postId", "assignmentId", "classCode", "classId", "authorId"]);
+    copyScalarFields(body, data, ["postId", "assignmentId", "classCode", "classId", "authorId", "actorId", "actorName",
+      "className", "subjectName", "postTitle", "commentId", "notificationKind", "action", "eventTime", "attachmentCount", "dueDate"]);
     if (!data.classCode && body.classId) {
       const cls = await prisma.class.findUnique({ where: { id: Number(body.classId) }, select: { code: true } });
       data.classCode = cls?.code || "";

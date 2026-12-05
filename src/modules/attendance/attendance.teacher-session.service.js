@@ -83,7 +83,9 @@ export const createTeacherSession = async (user, rawClassId, body = {}) => {
     throw badRequest("subjectId must belong to the selected class and have a scheduled class time");
   }
   const subjectId = subject.id;
-  const { startsAt, expiresAt } = resolveSessionTiming(startMode, body.startsAt, durationMinutes, subject);
+  const { startsAt, expiresAt } = resolveSessionTiming(
+    startMode, body.startsAt, durationMinutes, subject, new Date(), { allowLate, lateAfterMinutes },
+  );
   const reminderAt = startsAt || getSubjectLessonWindows(subject)
     .find((window) => window.startsAt > new Date())?.startsAt || null;
   const dateSource = startsAt || new Date();
@@ -226,9 +228,9 @@ export const getTeacherClassSessions = async (user, rawClassId, query = {}) => {
   }), canManage: user.role === "ADMIN" || session.teacherId === user.id }));
 };
 
-export const deleteTeacherSession = async (user, rawSessionId) => {
+export const createTeacherSessionDeletion = ({ database = prisma, invalidate = invalidateReminderSchedule, scheduleEvents = attendanceScheduleEvents } = {}) => async (user, rawSessionId) => {
   const sessionId = parseRequiredId(rawSessionId, "sessionId");
-  const result = await prisma.$transaction(async (tx) => {
+  const result = await database.$transaction(async (tx) => {
     const initialSession = await tx.attendanceSession.findUnique({
       where: { id: sessionId },
       select: { id: true, classId: true, teacherId: true },
@@ -246,13 +248,13 @@ export const deleteTeacherSession = async (user, rawSessionId) => {
     if (!session) throw notFound("Không tìm thấy phiên điểm danh");
     await assertSessionManager(tx, user, session);
 
-    if (!["DRAFT", "SCHEDULED"].includes(session.status)) {
-      throw conflict("SESSION_NOT_DELETABLE", "Chỉ có thể xoá phiên điểm danh chưa bắt đầu");
+    if (!["DRAFT", "SCHEDULED", "ENDED"].includes(session.status)) {
+      throw conflict("SESSION_NOT_DELETABLE", "Chỉ có thể xoá phiên chưa bắt đầu hoặc đã kết thúc");
     }
     if (session.status === "SCHEDULED" && session.startsAt && session.startsAt <= new Date()) {
       throw conflict("SESSION_NOT_DELETABLE", "Không thể xoá phiên đã đến giờ bắt đầu");
     }
-    if (session._count.participants > 0 || session._count.records > 0) {
+    if (session.status !== "ENDED" && (session._count.participants > 0 || session._count.records > 0)) {
       throw conflict("SESSION_HAS_ATTENDANCE_DATA", "Không thể xoá phiên đã có dữ liệu điểm danh");
     }
 
@@ -262,7 +264,8 @@ export const deleteTeacherSession = async (user, rawSessionId) => {
       action: "DELETE_SESSION",
       entityType: "AttendanceSession",
       entityId: sessionId,
-      metadata: { classId: session.classId, previousStatus: session.status },
+      metadata: { classId: session.classId, previousStatus: session.status,
+        deletedParticipantCount: session._count.participants, deletedRecordCount: session._count.records },
     });
     await tx.attendanceSession.delete({ where: { id: sessionId } });
     return {
@@ -273,7 +276,9 @@ export const deleteTeacherSession = async (user, rawSessionId) => {
     };
   });
 
-  if (result.wasScheduled) invalidateReminderSchedule(result.classId, result.teacherId);
-  attendanceScheduleEvents.emit("changed");
+  invalidate(result.classId, result.teacherId);
+  scheduleEvents.emit("changed");
   return { sessionId: result.sessionId, deleted: true };
 };
+
+export const deleteTeacherSession = createTeacherSessionDeletion();

@@ -93,7 +93,7 @@ export const getTeacherSessionRecords = async (user, rawSessionId, query = {}) =
       endedAt: toIso(session.endedAt),
       status: session.status,
       participantCount: session._count.participants,
-      canEdit: ["ACTIVE", "ENDED"].includes(session.status) && !!session.config?.allowManualReview,
+      canEdit: ["ACTIVE", "ENDED"].includes(session.status),
     },
     summary,
     records: records.map((record) => {
@@ -147,7 +147,7 @@ export const getTeacherSessionRecords = async (user, rawSessionId, query = {}) =
   };
 };
 
-export const updateAttendanceRecordStatus = async (user, rawRecordId, body = {}) => {
+export const createAttendanceStatusUpdater = ({ database = prisma } = {}) => async (user, rawRecordId, body = {}) => {
   const recordId = parseId(rawRecordId, "recordId");
   const status = String(body.status || "").trim().toUpperCase();
   const expectedStatus = String(body.expectedStatus || "").trim().toUpperCase();
@@ -160,13 +160,12 @@ export const updateAttendanceRecordStatus = async (user, rawRecordId, body = {})
   if (!note || note.length > 500) throw badRequest("Lý do chỉnh sửa phải có từ 1 đến 500 ký tự");
 
   const now = new Date();
-  return prisma.$transaction(async (tx) => {
+  return database.$transaction(async (tx) => {
     const record = await tx.attendanceRecord.findUnique({ where: { id: recordId } });
     if (!record) throw notFound("Không tìm thấy bản ghi điểm danh");
     const session = await getSessionManager(tx, user, record.sessionId);
     await assertClassManager(tx, user, session.classId);
     if (!["ACTIVE", "ENDED"].includes(session.status)) throw conflict("SESSION_NOT_EDITABLE", "Chỉ chỉnh sửa phiên đã bắt đầu hoặc đã kết thúc");
-    if (!session.config?.allowManualReview) throw conflict("MANUAL_REVIEW_DISABLED", "Phiên không cho phép chỉnh sửa thủ công");
     if (record.status !== expectedStatus || record.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
       throw conflict("RECORD_ALREADY_UPDATED", "Bản ghi đã thay đổi. Tải lại dữ liệu rồi thử lại.");
     }
@@ -193,6 +192,8 @@ export const updateAttendanceRecordStatus = async (user, rawRecordId, body = {})
       reviewedById: user.id, reviewedAt: toIso(saved.reviewedAt), reviewNote: note, updatedAt: toIso(saved.updatedAt) };
   });
 };
+
+export const updateAttendanceRecordStatus = createAttendanceStatusUpdater();
 
 export const getTeacherSessionDetail = async (user, rawSessionId) => {
   const sessionId = parseId(rawSessionId, "sessionId");

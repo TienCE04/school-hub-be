@@ -1,4 +1,5 @@
 import { badRequest, parseDateTime } from "./attendance.service.shared.js";
+import { getAttendanceWindow } from "./attendance.checkin-window.js";
 
 const TIME_ZONE = "Asia/Ho_Chi_Minh";
 
@@ -60,7 +61,7 @@ export const getSubjectLessonWindows = (subject) => {
 export const findSubjectLessonWindow = (subject, instant) =>
   getSubjectLessonWindows(subject).find((window) => instant >= window.startsAt && instant < window.endsAt) || null;
 
-export const resolveSessionTiming = (startMode, rawStartsAt, durationMinutes, subject, now = new Date()) => {
+export const resolveSessionTiming = (startMode, rawStartsAt, durationMinutes, subject, now = new Date(), lateConfig = {}) => {
   if (!["MANUAL", "SCHEDULED"].includes(startMode)) {
     throw badRequest("startMode must be MANUAL or SCHEDULED");
   }
@@ -87,8 +88,8 @@ export const resolveSessionTiming = (startMode, rawStartsAt, durationMinutes, su
   const lessonWindow = findSubjectLessonWindow(subject, startsAt);
   if (!lessonWindow) throw badRequest("Thời gian bắt đầu phải thuộc một buổi học của môn học");
 
-  const expiresAt = new Date(startsAt.getTime() + durationMinutes * 60_000);
-  if (expiresAt > lessonWindow.endsAt) {
+  const { onTimeEndsAt, expiresAt } = getAttendanceWindow(startsAt, { ...lateConfig, durationMinutes });
+  if (onTimeEndsAt > lessonWindow.endsAt) {
     throw badRequest("Thời lượng điểm danh phải kết thúc trong buổi học đã chọn");
   }
   return { startsAt, expiresAt };

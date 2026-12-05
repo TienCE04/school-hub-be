@@ -1,5 +1,6 @@
 import * as repo from "./assignments.repository.js";
 import prisma from "../../config/prisma.js";
+import { publishClassContent } from "../classes/class-content-notifications.js";
 import { getIO } from "../../realtime/gateway/index.js";
 import { SOCKET_EVENTS } from "../../realtime/events/index.js";
 import { createSocketPayload } from "../../realtime/events/payload.js";
@@ -125,45 +126,7 @@ export const createAssignment = async (authorId, data) => {
 
   const assignment = await repo.createAssignment(authorId, assignmentData);
 
-  try {
-    const io = getIO();
-    const assignmentPayload = createSocketPayload(SOCKET_PAYLOAD_TYPES.ASSIGNMENT, SOCKET_EVENTS.ASSIGNMENT_CREATED, {
-      assignmentId: assignment.id.toString(),
-      classId: assignment.classId.toString(),
-      classCode: classData.code,
-      action: ASSIGNMENT_ACTIONS.CREATED,
-      type: ASSIGNMENT_NOTIFICATION_KINDS.NEW_ASSIGNMENT,
-    });
-
-    io.to(getRoomName(SOCKET_ROOM_PREFIXES.CLASS, classData.id)).emit(
-      SOCKET_EVENTS.ASSIGNMENT_CREATED,
-      assignmentPayload,
-    );
-
-    const recipientIds = classData.members
-      .filter((member) => member.userId !== authorId)
-      .map((member) => member.userId);
-    const assignmentMessage = ASSIGNMENT_NOTIFICATION_MESSAGES.NEW_ASSIGNMENT({
-      assignmentTitle: assignment.title,
-    });
-    const notificationPayload = buildNotificationPayload({
-      id: `assignment-${assignment.id}-${Date.now()}`,
-      kind: ASSIGNMENT_NOTIFICATION_KINDS.NEW_ASSIGNMENT,
-      ...assignmentMessage,
-      assignmentId: assignment.id,
-      classId: classData.id,
-      classCode: classData.code,
-    });
-
-    await notifyUsersWithFallback({
-      io,
-      userIds: recipientIds,
-      senderId: authorId,
-      payload: notificationPayload,
-    });
-  } catch (err) {
-    console.error("Socket error on createAssignment:", err);
-  }
+  await publishClassContent({ post: assignment, actor: { id: authorId }, action: "created" });
 
   return assignment;
 };

@@ -3,6 +3,7 @@ import prisma from "../../config/prisma.js";
 import { notifyAttendanceRecordsChanged, invalidateReminderSchedule, notifyAttendanceOpened } from "./attendance.realtime.js";
 import { hashToken } from "../../shared/utils/hash.js";
 import { findSubjectLessonWindow } from "./attendance.session-timing.js";
+import { getAttendanceWindow } from "./attendance.checkin-window.js";
 import { assertNoActiveAttendanceSession, lockAttendanceSessionScope } from "./attendance.active-session-guard.js";
 import {
   addAuditLog, assertSessionManager, BLE_TOKEN_ROTATE_SECONDS, conflict, createBleToken,
@@ -104,9 +105,8 @@ export const startTeacherSession = async (user, rawSessionId) => {
       }
     }
 
-    const durationMinutes = session.config?.durationMinutes || 15;
-    const expiresAt = new Date(now.getTime() + durationMinutes * 60_000);
-    if (expiresAt > lessonWindow.endsAt) {
+    const { onTimeEndsAt, expiresAt } = getAttendanceWindow(now, session.config ?? {});
+    if (onTimeEndsAt > lessonWindow.endsAt) {
       throw conflict("SESSION_DURATION_EXCEEDS_SUBJECT", "Không đủ thời gian cho phiên điểm danh trước khi buổi học kết thúc");
     }
 

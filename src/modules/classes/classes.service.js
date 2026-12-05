@@ -6,6 +6,7 @@ import { getIO } from "../../realtime/gateway/index.js";
 import { SOCKET_EVENTS } from "../../realtime/events/index.js";
 import { createSocketPayload } from "../../realtime/events/payload.js";
 import { sendPushNotification, sendPushNotificationToUsers } from "../../shared/utils/fcm.js";
+import { publishClassContent } from "./class-content-notifications.js";
 
 const getClassMember = (userId, classId) => prisma.classMember.findUnique({
   where: { userId_classId: { userId, classId } },
@@ -148,36 +149,7 @@ export const createPost = async (data, user) => {
 
   const post = await repo.createPost(user.id, postData);
 
-  try {
-    const io = getIO();
-    const isAssignment = post.type === "ASSIGNMENT";
-    const eventName = isAssignment ? SOCKET_EVENTS.ASSIGNMENT_CREATED : SOCKET_EVENTS.POST_CREATED;
-    const payload = createSocketPayload(isAssignment ? "assignment" : "post", eventName, {
-        postId: isAssignment ? undefined : post.id.toString(),
-        assignmentId: isAssignment ? post.id.toString() : undefined,
-        classId: classExists.id.toString(),
-        classCode: classExists.code,
-        title: post.title,
-        content: `${classExists.code} · ${post.content || (isAssignment ? "Mở để xem bài tập và hạn nộp." : "Mở để xem bài đăng.")}`,
-        authorId: user.id.toString(),
-        avatar: post.author?.avatar || "",
-        createdAt: post.createdAt,
-        action: "created",
-        type: isAssignment ? "NEW_ASSIGNMENT" : "NEW_POST"
-    });
-
-    io.to(`class:${classExists.id}`).emit(eventName, payload);
-
-    // Send FCM to all members
-    const members = await prisma.classMember.findMany({ where: { classId: classExists.id } });
-    // const userIds = members.filter(m => m.userId !== user.id).map(m => m.userId);
-    const userIds = members.filter(m => m.userId !== user.id).map(m => m.userId);
-    if (userIds.length > 0) {
-      sendPushNotificationToUsers(userIds, payload);
-    }
-  } catch (err) {
-    console.error("Socket error on createPost:", err);
-  }
+  await publishClassContent({ post, actor: user, action: "created" });
 
   return post;
 };
@@ -222,22 +194,7 @@ export const updatePost = async (postId, data, user) => {
 
   const updatedPost = await repo.updatePost(postId, updateData);
 
-  try {
-    const io = getIO();
-    const eventName = post.type === "ASSIGNMENT" ? SOCKET_EVENTS.ASSIGNMENT_UPDATED : SOCKET_EVENTS.POST_UPDATED;
-    const payload = createSocketPayload(post.type === "ASSIGNMENT" ? "assignment" : "post", eventName, {
-        postId: updatedPost.id.toString(),
-        assignmentId: post.type === "ASSIGNMENT" ? updatedPost.id.toString() : undefined,
-        classId: updatedPost.classId.toString(),
-        classCode: updatedPost.class.code,
-        action: "updated",
-        type: post.type === "ASSIGNMENT" ? "UPDATE_ASSIGNMENT" : "UPDATE_POST"
-    });
-    io.to(`class:${updatedPost.classId}`).emit(eventName, payload);
-    // Not sending FCM for updates unless requested, typically updates are silent
-  } catch (err) {
-    console.error("Socket error on updatePost:", err);
-  }
+  await publishClassContent({ post: updatedPost, actor: user, action: "updated" });
 
   return updatedPost;
 };
@@ -281,19 +238,7 @@ export const createComment = async (postId, user, content, attachments) => {
 
   const comment = await repo.createComment(user.id, postId, content, attachments);
 
-  try {
-    const io = getIO();
-    const payload = createSocketPayload("comment", SOCKET_EVENTS.COMMENT_ADDED, {
-        commentId: comment.id.toString(),
-        postId: postId.toString(),
-        classId: post.classId.toString(),
-        classCode: comment.post.class.code,
-        action: "created",
-    });
-    io.to(`class:${post.classId}`).emit(SOCKET_EVENTS.COMMENT_ADDED, payload);
-  } catch (err) {
-    console.error("Socket error on createComment:", err);
-  }
+  await publishClassContent({ post, comment, actor: user, action: "created" });
 
   return comment;
 };
@@ -307,19 +252,7 @@ export const updateComment = async (postId, commentId, user, content) => {
   }
 
   const updated = await repo.updateComment(commentId, content);
-  try {
-    const io = getIO();
-    const payload = createSocketPayload("comment", SOCKET_EVENTS.COMMENT_UPDATED, {
-      commentId: commentId.toString(),
-      postId: postId.toString(),
-      classId: comment.post.classId.toString(),
-      classCode: comment.post.class.code,
-      action: "updated",
-    });
-    io.to(`class:${comment.post.classId}`).emit(SOCKET_EVENTS.COMMENT_UPDATED, payload);
-  } catch (err) {
-    console.error("Socket error on updateComment:", err);
-  }
+  await publishClassContent({ post: comment.post, comment: updated, actor: user, action: "updated" });
   return updated;
 };
 
@@ -391,7 +324,7 @@ export const getAssignments = async (classCode, page, limit, user) => {
 export const createClass = async (data, user) => {
   const semester = await prisma.semester.findUnique({ where: { id: data.semesterId }, select: { id: true } });
   if (!semester) throw new Error("Semester not found");
-  let code = data.code;
+  let code = String(data.code ?? "").trim();
   if (!code) {
     code = await generateUniqueClassCode();
   } else {

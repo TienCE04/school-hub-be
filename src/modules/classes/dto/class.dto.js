@@ -7,7 +7,7 @@ export const createClassDto = (data) => {
   return {
     name: String(data.name).trim(),
     description: data.description || "",
-    code: data.code || undefined,
+    code: String(data.code ?? "").trim() || undefined,
     semesterId,
   };
 };

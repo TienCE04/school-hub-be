@@ -1,0 +1,167 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createFaceEvidenceService } from "../src/modules/attendance/attendance.face-checkin.service.js";
+import { hashToken } from "../src/shared/utils/hash.js";
+
+process.env.ATTENDANCE_FACE_SIMILARITY_THRESHOLD = "0.8";
+const matched = [1, ...Array(15).fill(0)];
+const mismatched = [0, 1, ...Array(14).fill(0)];
+
+const fixture = ({ allowManualReview = false, late = false, crossesBoundary = false, captureOnly = false } = {}) => {
+  const now = Date.now();
+  const config = { durationMinutes: 15, lateAfterMinutes: 5, allowLate: true, allowManualReview,
+    maxAttemptSeconds: 180, faceLivenessRequired: !captureOnly };
+  const session = { id: 1, status: "ACTIVE", config,
+    startsAt: new Date(now - (late ? 16 : crossesBoundary ? 15 : 10) * 60_000),
+    expiresAt: new Date(now + 4 * 60_000) };
+  const record = { id: 2, sessionId: 1, studentId: 3, session, status: "PENDING", verificationStatus: "VERIFYING" };
+  const attempt = { id: 4, recordId: 2, status: "VERIFYING", initiatedAt: new Date(now - 20_000), createdAt: new Date(now - 20_000) };
+  const challenges = [{ id: 1, sessionId: 1, attemptId: 4, type: "FACE_CHALLENGE", faceAction: captureOnly ? "CAPTURE" : "SMILE",
+    nonce: "initial-nonce", challengeHash: hashToken("initial-nonce"), consumedAt: null,
+    issuedAt: new Date(now), expiresAt: new Date(now + 60_000) }];
+  let verification = null;
+  const model = { modelName: "MobileFaceNet", modelVersion: "test", dimension: 16 };
+  const profile = { ...model, status: "ACTIVE", samples: [{ ...model, sampleType: "PROFILE_AVATAR", embedding: matched }] };
+  const tx = {
+    $queryRaw: async () => [],
+    attendanceAttempt: {
+      findUnique: async ({ select }) => select ? { record: { studentId: 3, sessionId: 1 } }
+        : { ...attempt, record, faceVerification: verification, bleEvidence: { status: "VERIFIED" } },
+      update: async ({ data }) => Object.assign(attempt, data),
+    },
+    attendanceRecord: { updateMany: async ({ where, data }) => {
+      if (record.status !== where.status) return { count: 0 };
+      Object.assign(record, data);
+      return { count: 1 };
+    } },
+    faceProfile: { findUnique: async () => profile },
+    attendanceFaceVerification: { upsert: async ({ create, update }) => {
+      verification = verification ? { ...verification, ...update } : create;
+      return verification;
+    } },
+    attendanceSessionChallenge: {
+      count: async () => challenges.filter(c => c.consumedAt).length,
+      findFirst: async ({ where }) => [...challenges].reverse().find(c =>
+        Object.entries(where).every(([key, value]) => {
+          if (key === "expiresAt") return c.expiresAt > value.gt;
+          return c[key] === value;
+        })) ?? null,
+      updateMany: async ({ where, data }) => {
+        const challenge = challenges.find(c => c.id === where.id && !c.consumedAt && c.expiresAt > where.expiresAt.gt);
+        if (!challenge) return { count: 0 };
+        Object.assign(challenge, data);
+        return { count: 1 };
+      },
+      create: async ({ data }) => {
+        const challenge = { id: challenges.length + 1, consumedAt: null, ...data };
+        challenges.push(challenge);
+        return challenge;
+      },
+    },
+  };
+  let transaction = Promise.resolve();
+  const database = { $transaction: work => {
+    const current = transaction.then(() => work(tx));
+    transaction = current.catch(() => {});
+    return current;
+  } };
+  const submit = createFaceEvidenceService({ database, decodeEmbedding: value => value });
+  const request = (probe = mismatched, challenge = challenges.at(-1)) => ({
+    ...model, challengeNonce: challenge.nonce, completedChallengeType: challenge.faceAction,
+    livenessPassed: !captureOnly, probeEmbedding: probe, qualityScore: 0.9,
+  });
+  return { record, attempt, challenges, request, submit: body => submit(3, 4, body),
+    capture: (probe = mismatched) => submit(3, 4, request(probe)) };
+};
+
+test("two rounds of five mismatches then one manual capture produce a final rejection", async () => {
+  const f = fixture();
+  for (let capture = 1; capture <= 10; capture++) {
+    const result = await f.capture();
+    const expected = capture === 5 ? "RETRY_FACE_ROUND" : capture === 10 ? "MANUAL_FACE_FINAL" : "RETRY_FACE";
+    assert.equal(result.nextStep, expected);
+    assert.equal(result.faceCaptureNumber, capture + 1);
+    assert.equal(f.record.status, "PENDING");
+    assert.equal(f.attempt.status, "VERIFYING");
+    assert.ok(result.faceChallenge.nonce);
+  }
+  const final = await f.capture();
+  assert.equal(final.nextStep, "VIEW_RESULT");
+  assert.equal(final.attendanceStatus, "REJECTED");
+  assert.equal(f.attempt.status, "REJECTED");
+  const replay = await f.capture(matched);
+  assert.equal(replay.attendanceStatus, "REJECTED");
+  assert.equal(f.challenges.filter(c => c.consumedAt).length, 11);
+});
+
+test("teacher review is requested only after the manual final photo also fails", async () => {
+  const f = fixture({ allowManualReview: true });
+  for (let capture = 1; capture <= 10; capture++) {
+    assert.equal((await f.capture()).attemptStatus, "VERIFYING");
+  }
+  assert.equal((await f.capture()).attendanceStatus, "REVIEW");
+});
+
+for (const successfulCapture of [1, 4, 6, 11]) {
+  test(`a match on capture ${successfulCapture} completes attendance immediately`, async () => {
+    const f = fixture();
+    for (let capture = 1; capture < successfulCapture; capture++) await f.capture();
+    const result = await f.capture(matched);
+    assert.equal(result.attemptStatus, "VERIFIED");
+    assert.equal(result.attendanceStatus, "PRESENT");
+    assert.equal(result.nextStep, "VIEW_RESULT");
+    assert.equal(f.challenges.filter(c => c.consumedAt).length, successfulCapture);
+  });
+}
+
+test("duplicate and concurrent network submissions consume one capture only", async () => {
+  const f = fixture();
+  const body = f.request();
+  const [first, duplicate] = await Promise.all([f.submit(body), f.submit(body)]);
+  assert.equal(first.faceChallenge.nonce, duplicate.faceChallenge.nonce);
+  assert.equal(duplicate.faceCaptureNumber, 2);
+  assert.equal(f.challenges.filter(c => c.consumedAt).length, 1);
+  await f.capture();
+  const oldReplay = await f.submit(body);
+  assert.equal(oldReplay.faceCaptureNumber, 3);
+  assert.equal(f.challenges.filter(c => c.consumedAt).length, 2);
+});
+
+test("arrival during the normal period remains present after processing crosses its boundary", async () => {
+  const f = fixture({ crossesBoundary: true });
+  assert.equal((await f.capture(matched)).attendanceStatus, "PRESENT");
+});
+
+test("arrival during the extra period is late", async () => {
+  const f = fixture({ late: true });
+  assert.equal((await f.capture(matched)).attendanceStatus, "LATE");
+});
+
+test("an invalid liveness result or nonce does not consume a capture", async () => {
+  const f = fixture();
+  await assert.rejects(f.submit({ ...f.request(), livenessPassed: false }), /livenessPassed/);
+  await assert.rejects(f.submit({ ...f.request(), challengeNonce: "wrong-nonce" }), /challenge/);
+  assert.equal(f.challenges.filter(c => c.consumedAt).length, 0);
+});
+
+test("capture-only mode uses the same retry budget and may succeed on the final photo", async () => {
+  const f = fixture({ captureOnly: true });
+  for (let capture = 1; capture <= 10; capture++) {
+    assert.equal((await f.capture()).faceChallenge.type, "CAPTURE");
+  }
+  assert.equal((await f.capture(matched)).attendanceStatus, "PRESENT");
+});
+
+test("an expired challenge does not consume a capture", async () => {
+  const f = fixture();
+  f.challenges[0].expiresAt = new Date(0);
+  await assert.rejects(f.capture(), { code: "FACE_CHALLENGE_INVALID" });
+  assert.equal(f.challenges.filter(c => c.consumedAt).length, 0);
+});
+
+test("the late period still closes at the extended session deadline", async () => {
+  const f = fixture();
+  f.record.session.expiresAt = new Date(0);
+  await assert.rejects(f.capture(matched), { code: "SESSION_NOT_ACTIVE" });
+  assert.equal(f.challenges.filter(c => c.consumedAt).length, 0);
+});

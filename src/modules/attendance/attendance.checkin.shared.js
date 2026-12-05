@@ -115,11 +115,11 @@ export const getAttemptExpiry = (attempt, maxAttemptSeconds) => {
   return new Date(startedAt.getTime() + maxAttemptSeconds * 1000);
 };
 
-export const issueFaceChallenge = async (tx, sessionId, attemptId, now, mode = "LIVENESS") => {
+export const issueFaceChallenge = async (tx, sessionId, attemptId, now, mode = "LIVENESS", previousAction = null) => {
   const nonce = crypto.randomBytes(32).toString("base64url");
   const faceAction = mode === "CAPTURE"
     ? "CAPTURE"
-    : FACE_LIVENESS_ACTIONS[crypto.randomInt(0, FACE_LIVENESS_ACTIONS.length)];
+    : previousAction ?? FACE_LIVENESS_ACTIONS[crypto.randomInt(0, FACE_LIVENESS_ACTIONS.length)];
   const expiresAt = new Date(now.getTime() + FACE_CHALLENGE_TTL_SECONDS * 1000);
   await tx.attendanceSessionChallenge.create({
     data: {
@@ -162,6 +162,8 @@ export const getStudentAttempt = async (tx, userId, attemptId) => {
   });
   if (!owner || owner.record.studentId !== userId) throw notFound("Không tìm thấy lần điểm danh");
   await tx.$queryRaw`SELECT "id" FROM "AttendanceSession" WHERE "id" = ${owner.record.sessionId} FOR SHARE`;
+  // Serialize evidence submissions and cancellation before reading their state.
+  await tx.$queryRaw`SELECT "id" FROM "AttendanceAttempt" WHERE "id" = ${attemptId} FOR UPDATE`;
   const attempt = await tx.attendanceAttempt.findUnique({
     where: { id: attemptId },
     include: {
