@@ -658,6 +658,50 @@ export const updateClass = async (classId, data, user) => {
       await tx.subject.updateMany({ where: { classId }, data: { classCode: updateData.code } });
     }
 
+    // Older classes may already have the same class code and semester as a
+    // schedule, but still be missing the Subject.classId relation. Resolve
+    // that relation when the class is edited so sessions can load the schedule.
+    const scheduleIdentifiersWereSubmitted =
+      Object.prototype.hasOwnProperty.call(data, "code") ||
+      Object.prototype.hasOwnProperty.call(data, "semesterId");
+    if (!classObj.subject && updated.semesterId != null && scheduleIdentifiersWereSubmitted) {
+      await lockSubjectSchedule(tx);
+      const scheduleSubjects = await tx.subject.findMany({
+        where: { classCode: updated.code, semesterId: updated.semesterId },
+        include: { members: { select: { userId: true } } },
+        orderBy: { id: "asc" },
+      });
+      const assignedScheduleSubjects = user.role === "TEACHER"
+        ? scheduleSubjects.filter((subject) => subject.members.some((member) => member.userId === user.id))
+        : scheduleSubjects;
+
+      if (user.role === "TEACHER" && scheduleSubjects.length > 0 && assignedScheduleSubjects.length === 0) {
+        throw new Error("You can only link a class to a schedule assigned to you");
+      }
+      if (assignedScheduleSubjects.some((subject) => subject.classId)) {
+        throw new Error("This subject already has an associated class");
+      }
+
+      const subjectToLink = assignedScheduleSubjects[0];
+      if (subjectToLink) {
+        await tx.subject.update({ where: { id: subjectToLink.id }, data: { classId } });
+
+        const memberIds = [...new Set(assignedScheduleSubjects.flatMap(
+          (subject) => subject.members.map((member) => member.userId),
+        ))];
+        if (memberIds.length > 0) {
+          await tx.classMember.createMany({
+            data: memberIds.map((userId) => ({ classId, userId })),
+            skipDuplicates: true,
+          });
+          await tx.classMember.updateMany({
+            where: { classId, userId: { in: memberIds } },
+            data: { status: "ACTIVE", leftAt: null },
+          });
+        }
+      }
+    }
+
     if (hasTeacherChange) {
       const currentTeachers = await tx.classMember.findMany({
         where: { classId },
