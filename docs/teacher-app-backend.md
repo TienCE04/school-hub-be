@@ -638,6 +638,8 @@ Request thực tế từ app:
 
 startMode nhận MANUAL/SCHEDULED. SCHEDULED cần startsAt hợp lệ, cách hiện tại ít nhất 5 phút và thuộc buổi học. durationMinutes nhận 15 hoặc 20. MANUAL cho phép startsAt null. Backend hỗ trợ maxAttemptSeconds nhưng DTO app hiện không gửi nên mặc định 90; allowOfflineAttempt hiện bị server ép false.
 
+`durationMinutes` là khoảng điểm danh đúng giờ; `lateAfterMinutes` là số phút nhận điểm danh muộn thêm sau khoảng đó khi `allowLate=true`. `expiresAt` bao gồm cả hai khoảng. Ví dụ 15 phút đúng giờ + 5 phút muộn thì phiên nhận điểm danh trong 20 phút. Backend phân loại đúng giờ/muộn theo lúc tạo attempt trên server để thời gian quét BLE và xác minh khuôn mặt không làm sinh viên bị ghi nhận muộn.
+
 Với phiên SCHEDULED, app cho giảng viên bật/tắt lời nhắc trước giờ điểm danh và chọn 5/10/15/20 phút. `notifyTeacherBefore=false` lưu `teacherReminderMinutes=null`; khi bật, backend chỉ chấp nhận các mốc trên. Cấu hình này chỉ điều khiển lời nhắc trên thiết bị giảng viên.
 
 Response 201 là TeacherAttendanceSessionDto:

@@ -18,6 +18,8 @@ export const buildClassContentNotification = ({ post, comment, actor, classInfo,
   const verb = isComment ? (action === "updated" ? "đã sửa bình luận" : "đã bình luận")
     : action === "updated" ? "đã cập nhật" : "đã đăng";
   const excerpt = preview(entity.content);
+  const postContentPreview = isComment ? preview(post.content) : undefined;
+  const postAuthorName = isComment ? String(post.author?.name || "").trim().slice(0, 80) : undefined;
   return createSocketPayload(type, event, {
     notificationId: `${event}:${entity.id}:${eventTime}`,
     notificationKind: event.toUpperCase(), action,
@@ -28,6 +30,7 @@ export const buildClassContentNotification = ({ post, comment, actor, classInfo,
     subjectName: String(classInfo.subject?.title || "").slice(0, 120),
     actorId: String(actor.id), actorName, authorId: String(actor.id), avatar: actor.avatar || "",
     postTitle: post.title.slice(0, 160), title: `${actorName} ${verb}: ${post.title}`.slice(0, 160),
+    postContentPreview, postAuthorName,
     content: assignment
       ? [classInfo.name && `${classInfo.name} (${classInfo.code})`, excerpt].filter(Boolean).join(" · ")
       : excerpt,

@@ -327,7 +327,10 @@ export const createComment = (authorId, postId, content, attachments) => {
 export const findCommentById = (commentId) => {
   return prisma.comment.findUnique({
     where: { id: commentId },
-    include: { post: { include: { class: true } }, author: { select: publicUserSelect } }
+    include: {
+      post: { include: { class: true, author: { select: publicUserSelect } } },
+      author: { select: publicUserSelect },
+    }
   });
 };
 
