@@ -108,10 +108,7 @@ export const createSubjectDto = (data) => {
   }
   if (parsedEndTime <= parsedStartTime) throw new Error("endTime must be after startTime");
 
-  let finalClassCode = String(classCode ?? "").trim();
-  if (!finalClassCode) {
-    finalClassCode = Math.floor(100000 + Math.random() * 900000).toString();
-  }
+  const finalClassCode = String(classCode ?? "").trim();
 
   return {
     title: String(title).trim(),

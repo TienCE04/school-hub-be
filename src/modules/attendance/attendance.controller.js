@@ -1,6 +1,7 @@
 import * as service from "./attendance.service.js";
 import * as checkinService from "./attendance.checkin.service.js";
 import { notifyAttendanceRecordsChanged, invalidateReminderSchedule } from "./attendance.realtime.js";
+import { notifyAttendanceStatusUpdated } from "./attendance.status-notifications.js";
 import * as relayService from "./attendance.relay.service.js";
 
 const sendError = (res, error) => {
@@ -269,6 +270,7 @@ export const getTeacherSessionDetail = async (req, res) => {
 export const reviewAttendanceRecord = async (req, res) => {
   try {
     const result = await checkinService.reviewAttendanceRecord(req.user, req.params.recordId, req.body);
+    await notifyAttendanceStatusUpdated(result, req.user);
     await notifyAttendanceRecordsChanged({ recordId: req.params.recordId });
     return res.status(200).json(result);
   } catch (error) {
@@ -295,6 +297,7 @@ export const getTeacherStudentRecords = async (req, res) => {
 export const manualCheckInAttendanceRecord = async (req, res) => {
   try {
     const result = await checkinService.manualCheckInAttendanceRecord(req.user, req.params.recordId, req.body);
+    await notifyAttendanceStatusUpdated(result, req.user);
     await notifyAttendanceRecordsChanged({ recordId: req.params.recordId });
     return res.json(result);
   } catch (error) {
@@ -305,6 +308,7 @@ export const manualCheckInAttendanceRecord = async (req, res) => {
 export const updateAttendanceRecordStatus = async (req, res) => {
   try {
     const result = await checkinService.updateAttendanceRecordStatus(req.user, req.params.recordId, req.body);
+    await notifyAttendanceStatusUpdated(result, req.user);
     await notifyAttendanceRecordsChanged({ recordId: req.params.recordId });
     return res.json(result);
   } catch (error) { return sendError(res, error); }

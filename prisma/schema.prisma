@@ -536,6 +536,8 @@ model AttendanceFaceVerification {
   qualityScore       Float?
   status             AttendanceEvidenceStatus @default(PENDING)
   evidenceUrl        String?
+  evidenceImage      Bytes?
+  evidenceMimeType   String?
   processedAt        DateTime?
   failureReason      String?
   createdAt          DateTime                 @default(now())

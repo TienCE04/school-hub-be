@@ -71,6 +71,7 @@ const fixture = ({ allowManualReview = false, late = false, crossesBoundary = fa
     livenessPassed: !captureOnly, probeEmbedding: probe, qualityScore: 0.9,
   });
   return { record, attempt, challenges, request, submit: body => submit(3, 4, body),
+    get verification() { return verification; },
     capture: (probe = mismatched) => submit(3, 4, request(probe)) };
 };
 
@@ -164,4 +165,37 @@ test("the late period still closes at the extended session deadline", async () =
   f.record.session.expiresAt = new Date(0);
   await assert.rejects(f.capture(matched), { code: "SESSION_NOT_ACTIVE" });
   assert.equal(f.challenges.filter(c => c.consumedAt).length, 0);
+});
+
+const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x02, 0xff, 0xd9]);
+
+test("retry images are discarded and only the matching capture image is saved; replays cannot replace it", async () => {
+  const f = fixture();
+  const evidenceImageBase64 = jpeg.toString("base64");
+  await f.submit({ ...f.request(), evidenceImageBase64 });
+  assert.equal(f.verification.evidenceImage, undefined);
+  await f.submit({ ...f.request(matched), evidenceImageBase64 });
+  assert.deepEqual(f.verification.evidenceImage, jpeg);
+  assert.equal(f.verification.evidenceMimeType, "image/jpeg");
+  await f.submit({ ...f.request(matched), evidenceImageBase64: undefined });
+  assert.deepEqual(f.verification.evidenceImage, jpeg);
+});
+
+for (const allowManualReview of [false, true]) {
+  test(`final mismatch saves its image with manual review ${allowManualReview}`, async () => {
+    const f = fixture({ allowManualReview });
+    for (let index = 0; index < 10; index++) await f.capture();
+    await f.submit({ ...f.request(), evidenceImageBase64: jpeg.toString("base64") });
+    assert.deepEqual(f.verification.evidenceImage, jpeg);
+    assert.equal(f.record.status, allowManualReview ? "REVIEW" : "REJECTED");
+  });
+}
+
+test("invalid and oversized images are rejected before consuming a face challenge", async () => {
+  const f = fixture();
+  for (const evidenceImageBase64 of ["", "not-base64", Buffer.from("not jpeg").toString("base64"), Buffer.alloc(256 * 1024 + 1).toString("base64")]) {
+    await assert.rejects(f.submit({ ...f.request(), evidenceImageBase64 }), { statusCode: 400 });
+  }
+  assert.equal(f.challenges.filter(challenge => challenge.consumedAt).length, 0);
+  assert.equal(f.verification, null);
 });

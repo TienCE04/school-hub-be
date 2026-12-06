@@ -3,6 +3,7 @@ import prisma from "../../config/prisma.js";
 import { updateSemesterDto } from "./dto/semester.dto.js";
 import { normalizeSubjectWeekRanges } from "./subject-week-ranges.js";
 import { assertTeacherScheduleAvailable, lockSubjectSchedule } from "./teacher-schedule-conflict.js";
+import { ensureScheduleClass, addScheduleClassMembers } from "./schedule-class.js";
 
 const toISO = (date) => date?.toISOString();
 
@@ -333,6 +334,7 @@ export const importStudentSchedules = async (semesterId, rows) => {
         },
         select: {
           id: true,
+          classId: true,
           weekRanges: true,
           members: { where: { user: { role: "TEACHER" } }, select: { userId: true } },
         },
@@ -346,14 +348,20 @@ export const importStudentSchedules = async (semesterId, rows) => {
         await assertTeacherScheduleAvailable(tx, teacherId,
           { ...subjectData, weekRanges, semester: currentSemester }, subject?.id);
       }
+      const classroom = await ensureScheduleClass(tx, semesterId,
+        { ...subjectData, classId: subject?.classId }, subject?.id);
+      const savedData = { ...subjectData, classId: classroom.id,
+        weekRanges: weekRanges === null ? undefined : weekRanges };
       const saved = subject
-        ? await tx.subject.update({ where: { id: subject.id }, data: subjectData })
-        : await tx.subject.create({ data: { ...subjectData, semesterId } });
+        ? await tx.subject.update({ where: { id: subject.id }, data: savedData })
+        : await tx.subject.create({ data: { ...savedData, semesterId } });
       const memberIds = [...group.studentIds, ...(group.teacherId ? [group.teacherId] : [])];
       await tx.subjectMember.createMany({
         data: memberIds.map((userId) => ({ subjectId: saved.id, userId })),
         skipDuplicates: true,
       });
+      const members = await tx.subjectMember.findMany({ where: { subjectId: saved.id }, select: { userId: true } });
+      await addScheduleClassMembers(tx, classroom.id, members.map((member) => member.userId));
       results.push(saved.id);
     }
     return results;

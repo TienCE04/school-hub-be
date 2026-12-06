@@ -70,7 +70,7 @@ export const mapPayloadToAndroidData = async (payload) => {
       type: body.notificationType || NOTIFICATION_CATEGORIES.UNIVERSITY,
       title: body.title || "Thông báo mới", content: body.content || "Mở để xem chi tiết.",
     });
-    copyScalarFields(body, data, ["assignmentId", "submissionId", "postId", "classId", "classCode", "sessionId", "notificationKind", "grade"]);
+    copyScalarFields(body, data, ["assignmentId", "submissionId", "postId", "classId", "classCode", "className", "sessionId", "recordId", "status", "notificationKind", "grade"]);
   } else {
     return null; // Edits, receipts and invalidations are not user notifications.
   }

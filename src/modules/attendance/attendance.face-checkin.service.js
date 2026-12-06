@@ -2,6 +2,7 @@ import prisma from "../../config/prisma.js";
 import { hashToken } from "../../shared/utils/hash.js";
 import { decryptFaceEmbedding } from "./face-embedding.crypto.js";
 import { isAttendanceLate } from "./attendance.checkin-window.js";
+import { decodeFaceEvidenceImage } from "./attendance.face-image.js";
 import { FACE_CAPTURES_PER_ROUND, FACE_MAX_CAPTURES, getFaceRetryStep } from "./attendance.face-retry.js";
 import {
   badRequest, conflict, cosineSimilarity, FACE_CHALLENGE_ACTIONS, fail,
@@ -30,6 +31,7 @@ async (studentId, rawAttemptId, body = {}) => {
   const challengeNonce = String(body.challengeNonce || "").trim();
   const completedChallengeType = String(body.completedChallengeType || "").trim().toUpperCase();
   const livenessPassed = body.livenessPassed;
+  const evidenceImage = decodeFaceEvidenceImage(body.evidenceImageBase64);
   if (!modelName || modelName.length > 80 || !modelVersion || modelVersion.length > 80) {
     throw badRequest("modelName and modelVersion are required");
   }
@@ -244,6 +246,8 @@ async (studentId, rawAttemptId, body = {}) => {
       qualityScore,
       status: resultStatus,
       evidenceUrl: null,
+      evidenceImage,
+      evidenceMimeType: evidenceImage ? "image/jpeg" : null,
       processedAt: now,
       failureReason: reasonCode,
     };

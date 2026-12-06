@@ -59,6 +59,8 @@ export const purgeExpiredAttendanceFaceEvidence = async () => {
           { livenessScore: { not: null } },
           { qualityScore: { not: null } },
           { evidenceUrl: { not: null } },
+          { evidenceImage: { not: null } },
+          { evidenceMimeType: { not: null } },
         ],
       },
       data: {
@@ -69,6 +71,8 @@ export const purgeExpiredAttendanceFaceEvidence = async () => {
         livenessScore: null,
         qualityScore: null,
         evidenceUrl: null,
+        evidenceImage: null,
+        evidenceMimeType: null,
       },
     });
     clearedCount = cleared.count;

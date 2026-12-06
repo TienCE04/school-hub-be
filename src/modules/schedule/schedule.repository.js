@@ -2,6 +2,7 @@ import prisma from "../../config/prisma.js";
 import { Prisma } from "@prisma/client";
 import { normalizeSubjectWeekRanges } from "./subject-week-ranges.js";
 import { assertTeacherScheduleAvailable, lockSubjectSchedule } from "./teacher-schedule-conflict.js";
+import { ensureScheduleClass, addScheduleClassMembers } from "./schedule-class.js";
 
 // GET all semesters
 export const getAllSemesters = () => {
@@ -33,30 +34,32 @@ export const createSemester = (data) => {
 };
 
 // CREATE subject in semester
-export const addSubjectToSemester = (semesterId, data) => {
+export const createSubjectCreator = ({ database = prisma } = {}) => (semesterId, data) => {
   const memberIds = [...new Set([
     data.teacherId,
     ...(data.studentIds || []),
   ].filter(Boolean))];
 
-  return prisma.$transaction(async (tx) => {
+  return database.$transaction(async (tx) => {
     await lockSubjectSchedule(tx);
     const semester = await tx.semester.findUnique({ where: { id: semesterId } });
     if (!semester) throw new Error("Semester not found");
     const weekRanges = normalizeSubjectWeekRanges(data.weekRanges, semester, data.startDate);
     await assertTeacherScheduleAvailable(tx, data.teacherId, { ...data, weekRanges, semester });
+    const classroom = await ensureScheduleClass(tx, semesterId, data);
+    await addScheduleClassMembers(tx, classroom.id, memberIds);
     return tx.subject.create({
       data: {
         title: data.title,
         subjectCode: data.subjectCode,
-        classCode: data.classCode,
+        classCode: classroom.code,
         location: data.location,
         startTime: data.startTime,
         endTime: data.endTime,
         startDate: data.startDate,
         weekRanges: weekRanges === null ? undefined : weekRanges,
         session: data.session,
-        classId: data.classId,
+        classId: classroom.id,
         semesterId,
         members: memberIds.length > 0 ? {
           create: memberIds.map((userId) => ({ userId }))
@@ -65,6 +68,8 @@ export const addSubjectToSemester = (semesterId, data) => {
     });
   }, { maxWait: 10_000, timeout: 30_000 });
 };
+
+export const addSubjectToSemester = createSubjectCreator();
 
 // GET user's schedule (subjects)
 export const findUserSubjects = (userId, semesterId) => {
