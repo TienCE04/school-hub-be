@@ -4,6 +4,7 @@ import { updateSemesterDto } from "./dto/semester.dto.js";
 import { normalizeSubjectWeekRanges } from "./subject-week-ranges.js";
 import { assertTeacherScheduleAvailable, lockSubjectSchedule } from "./teacher-schedule-conflict.js";
 import { ensureScheduleClass, addScheduleClassMembers } from "./schedule-class.js";
+import { getScheduleImportKey } from "./schedule-import-identity.js";
 
 const toISO = (date) => date?.toISOString();
 
@@ -229,10 +230,10 @@ const parseImportDateTime = (dateValue, timeValue, rowNumber, field) => {
   return parsed;
 };
 
-export const importStudentSchedules = async (semesterId, rows) => {
+export const createStudentScheduleImporter = ({ database = prisma, findSemester = repo.findSemesterWithSubjects } = {}) => async (semesterId, rows) => {
   if (!Array.isArray(rows) || rows.length === 0) throw new Error("File không có dữ liệu để nhập");
   if (rows.length > 2000) throw new Error("Mỗi lần chỉ nhập tối đa 2.000 dòng");
-  const semester = await repo.findSemesterWithSubjects(semesterId);
+  const semester = await findSemester(semesterId);
   if (!semester) throw new Error("Semester not found");
 
   const normalizedRows = rows.map((row, index) => {
@@ -284,9 +285,9 @@ export const importStudentSchedules = async (semesterId, rows) => {
   const studentCodes = [...new Set(normalizedRows.map((row) => row.studentCode))];
   const teacherEmails = [...new Set(normalizedRows.map((row) => row.teacherEmail).filter(Boolean))];
   const [students, teachers] = await Promise.all([
-    prisma.user.findMany({ where: { studentCode: { in: studentCodes }, role: "STUDENT" }, select: { id: true, studentCode: true } }),
+    database.user.findMany({ where: { studentCode: { in: studentCodes }, role: "STUDENT" }, select: { id: true, studentCode: true } }),
     teacherEmails.length
-      ? prisma.user.findMany({ where: { email: { in: teacherEmails, mode: "insensitive" }, role: "TEACHER" }, select: { id: true, email: true } })
+      ? database.user.findMany({ where: { email: { in: teacherEmails, mode: "insensitive" }, role: "TEACHER" }, select: { id: true, email: true } })
       : [],
   ]);
   const studentByCode = new Map(students.map((student) => [student.studentCode, student.id]));
@@ -298,7 +299,7 @@ export const importStudentSchedules = async (semesterId, rows) => {
 
   const grouped = new Map();
   for (const row of normalizedRows) {
-    const key = [row.subjectCode, row.classCode, row.startDate.toISOString(), row.startTime.toISOString(), row.endTime.toISOString()].join("|");
+    const key = getScheduleImportKey(row);
     const teacherId = row.teacherEmail ? teacherByEmail.get(row.teacherEmail) : null;
     const details = JSON.stringify([row.title, row.location, row.session, teacherId]);
     const existing = grouped.get(key);
@@ -307,7 +308,7 @@ export const importStudentSchedules = async (semesterId, rows) => {
     else grouped.set(key, { ...row, details, teacherId, studentIds: new Set([studentByCode.get(row.studentCode)]) });
   }
 
-  const imported = await prisma.$transaction(async (tx) => {
+  const imported = await database.$transaction(async (tx) => {
     await lockSubjectSchedule(tx);
     const currentSemester = await tx.semester.findUnique({ where: { id: semesterId } });
     if (!currentSemester) throw new Error("Semester not found");
@@ -326,19 +327,23 @@ export const importStudentSchedules = async (semesterId, rows) => {
       const subject = await tx.subject.findFirst({
         where: {
           semesterId,
-          subjectCode: group.subjectCode,
           classCode: group.classCode,
-          startDate: group.startDate,
-          startTime: group.startTime,
-          endTime: group.endTime,
         },
         select: {
           id: true,
           classId: true,
+          subjectCode: true,
+          classCode: true,
+          startDate: true,
+          startTime: true,
+          endTime: true,
           weekRanges: true,
           members: { where: { user: { role: "TEACHER" } }, select: { userId: true } },
         },
       });
+      if (subject && getScheduleImportKey(subject) !== getScheduleImportKey(group)) {
+        throw new Error(`Lớp ${group.classCode} đã có lịch khác. Hãy sửa lịch hiện có hoặc dùng mã lớp khác.`);
+      }
       const weekRanges = normalizeSubjectWeekRanges(subject?.weekRanges ?? null, currentSemester, group.startDate);
       const teacherIds = [...new Set([
         ...(subject?.members.map((member) => member.userId) || []),
@@ -350,7 +355,9 @@ export const importStudentSchedules = async (semesterId, rows) => {
       }
       const classroom = await ensureScheduleClass(tx, semesterId,
         { ...subjectData, classId: subject?.classId }, subject?.id);
-      const savedData = { ...subjectData, classId: classroom.id,
+      const savedData = { ...subjectData,
+        ...(subject ? { startDate: subject.startDate, startTime: subject.startTime, endTime: subject.endTime } : {}),
+        classId: classroom.id,
         weekRanges: weekRanges === null ? undefined : weekRanges };
       const saved = subject
         ? await tx.subject.update({ where: { id: subject.id }, data: savedData })
@@ -369,6 +376,8 @@ export const importStudentSchedules = async (semesterId, rows) => {
 
   return { importedSubjects: imported.length, importedRows: normalizedRows.length, message: `Đã nhập ${imported.length} môn học từ ${normalizedRows.length} dòng.` };
 };
+
+export const importStudentSchedules = createStudentScheduleImporter();
 
 const generateUniqueClassCode = async () => {
   let code;
