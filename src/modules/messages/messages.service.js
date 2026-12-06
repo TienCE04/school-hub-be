@@ -2,13 +2,15 @@ import prisma from "../../config/prisma.js";
 import { getIO } from "../../realtime/gateway/index.js";
 import { createSocketPayload } from "../../realtime/events/payload.js";
 import { sendPushNotification } from "../../shared/utils/fcm.js";
+import { deleteCloudinaryAttachment } from "../../config/cloudinary.js";
 import { chatError, chatId, messageInclude, toMessageDto } from "./messages.contract.js";
 
 const conversationInclude = { participants: { include: { user: { select: messageInclude.sender.select } } },
   messages: { orderBy: { id: "desc" }, take: 1, include: messageInclude } };
 const pageSize = value => { const size = Number(value); if (!Number.isInteger(size) || size < 1 || size > 100) throw chatError("Số lượng phải từ 1 đến 100"); return size; };
 
-export const createMessageService = ({ database = prisma, ioProvider = getIO, push = sendPushNotification } = {}) => {
+export const createMessageService = ({ database = prisma, ioProvider = getIO, push = sendPushNotification,
+  deleteAttachment = deleteCloudinaryAttachment } = {}) => {
   const members = async (db, userId, conversationId) => {
     const list = await db.participant.findMany({ where: { conversationId } });
     if (!list.some(p => p.userId === userId)) throw chatError("Forbidden", 403);
@@ -53,6 +55,54 @@ export const createMessageService = ({ database = prisma, ioProvider = getIO, pu
       peerReadMessageId: peer?.lastReadMessageId || 0,
       unreadCount: await database.message.count({ where: { conversationId: conv.id, senderId: { not: viewerId },
         id: { gt: me.lastReadMessageId }, isDeleted: false } }) };
+  };
+  const cleanupMessageAttachments = async (messageId, attachments = []) => {
+    const deletedIds = [];
+    for (const attachment of attachments) {
+      if (attachment?.id == null || !attachment.url) continue;
+      let referencedElsewhere;
+      try {
+        referencedElsewhere = await database.attachment?.findFirst?.({
+          where: { url: attachment.url, messageId: { not: messageId } },
+          select: { id: true },
+        });
+      } catch (error) {
+        console.error(`Could not verify shared attachment (${attachment.id}); keeping its metadata:`, error.message);
+        continue;
+      }
+      if (!referencedElsewhere) {
+        let result;
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          try {
+            result = await deleteAttachment(attachment.url);
+            break;
+          } catch (error) {
+            if (attempt === 1) {
+              console.error(`Recalled message attachment deletion failed after one retry (${attachment.id}):`, error.message);
+              break;
+            }
+            console.warn(`Retrying Cloudinary attachment deletion (${attachment.id}) after error:`, error.message);
+          }
+        }
+        if (result && !result.managed) {
+          console.warn("Skipping deletion of an attachment outside this Cloudinary account/folder");
+        }
+      }
+      // The message has already been recalled. Do not retain attachment
+      // metadata for a background job after the one storage retry is exhausted.
+      deletedIds.push(attachment.id);
+    }
+    if (deletedIds.length) {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          await database.attachment?.deleteMany?.({ where: { messageId, id: { in: deletedIds } } });
+          break;
+        } catch (error) {
+          if (attempt === 1) console.error(`Recalled message attachment metadata deletion failed after one retry (${messageId}):`, error.message);
+          else console.warn(`Retrying recalled message attachment metadata deletion (${messageId}) after error:`, error.message);
+        }
+      }
+    }
   };
   return {
     getOrCreatePrivateConversation: (userId, receiverId) => database.$transaction(tx => privateConversation(tx, userId, receiverId)),
@@ -153,6 +203,13 @@ export const createMessageService = ({ database = prisma, ioProvider = getIO, pu
         return { message: updated, participants };
       });
       await publish(result.message, result.participants, deleting ? "message_deleted" : "message_edited");
+      if (deleting) {
+        try {
+          await cleanupMessageAttachments(result.message.id, result.message.attachments);
+        } catch (error) {
+          console.error(`Recalled message attachment cleanup failed (${result.message.id}):`, error.message);
+        }
+      }
       return toMessageDto(result.message, userId, result.participants);
     },
   };

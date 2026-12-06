@@ -50,3 +50,47 @@ export function createCloudinaryStorage(cloudinary) {
     },
   };
 }
+
+export function cloudinaryAttachmentFromUrl(rawUrl, cloudName) {
+  if (!cloudName || typeof rawUrl !== "string") return null;
+
+  try {
+    const url = new URL(rawUrl);
+    if (url.protocol !== "https:" || url.hostname !== "res.cloudinary.com") return null;
+
+    const [urlCloudName, resourceType, deliveryType, ...path] = url.pathname
+      .split("/")
+      .filter(Boolean)
+      .map(decodeURIComponent);
+    if (urlCloudName !== cloudName || !["image", "video", "raw"].includes(resourceType)
+      || deliveryType !== "upload" || path.length === 0) return null;
+
+    if (/^v\d+$/.test(path[0])) path.shift();
+    let publicId = path.join("/");
+    if (!publicId.startsWith("school-hub-attachments/") || publicId.includes("..")) return null;
+
+    // Cloudinary includes the delivery extension in image/video URLs, but raw
+    // assets include it in the public ID used by the destroy API.
+    if (resourceType !== "raw") publicId = publicId.replace(/\.[^/.]+$/, "");
+    return publicId ? { publicId, resourceType } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function createCloudinaryAttachmentDeleter(cloudinary, cloudName) {
+  return async (url) => {
+    const asset = cloudinaryAttachmentFromUrl(url, cloudName);
+    if (!asset) return { managed: false, deleted: false };
+
+    const result = await cloudinary.uploader.destroy(asset.publicId, {
+      resource_type: asset.resourceType,
+      type: "upload",
+      invalidate: true,
+    });
+    if (result?.result !== "ok" && result?.result !== "not found") {
+      throw new Error(`Cloudinary could not delete attachment (${result?.result || "unknown result"})`);
+    }
+    return { managed: true, deleted: result.result === "ok" };
+  };
+}
