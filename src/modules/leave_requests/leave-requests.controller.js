@@ -1,4 +1,6 @@
 import * as leaveRequestService from "./leave-requests.service.js";
+import { notifyLeaveRequest } from "./leave-notifications.js";
+import { notifyAttendanceRecordsChanged } from "../attendance/attendance.realtime.js";
 
 export const createLeaveRequest = async (req, res) => {
   try {
@@ -12,14 +14,15 @@ export const createLeaveRequest = async (req, res) => {
     const request = await leaveRequestService.createLeaveRequest({
       studentId,
       classId: parsedClassId,
-      date: new Date(date),
-      reason: reason.trim(),
+      date,
+      reason,
       evidence
     });
 
+    await notifyLeaveRequest(request, true);
     return res.status(201).json(request);
   } catch (error) {
-    return res.status(500).json({ message: error.message });
+    return res.status(error.statusCode || 500).json({ message: error.message });
   }
 };
 
@@ -29,7 +32,7 @@ export const getMyRequests = async (req, res) => {
     const requests = await leaveRequestService.getStudentLeaveRequests(studentId);
     return res.json(requests);
   } catch (error) {
-    return res.status(500).json({ message: error.message });
+    return res.status(error.statusCode || 500).json({ message: error.message });
   }
 };
 
@@ -39,7 +42,7 @@ export const getClassRequests = async (req, res) => {
     const requests = await leaveRequestService.getClassLeaveRequests(req.user, classId);
     return res.json(requests);
   } catch (error) {
-    return res.status(500).json({ message: error.message });
+    return res.status(error.statusCode || 500).json({ message: error.message });
   }
 };
 
@@ -48,10 +51,12 @@ export const updateStatus = async (req, res) => {
     const { id } = req.params;
     const { status } = req.body;
 
-    const updatedRequest = await leaveRequestService.updateLeaveRequestStatus(req.user, id, status);
+    const updatedRequest = await leaveRequestService.updateLeaveRequestStatus(req.user, id, status, req.body.note);
+    for (const sessionId of updatedRequest.updatedSessionIds) await notifyAttendanceRecordsChanged({ sessionId });
+    await notifyLeaveRequest(updatedRequest);
     return res.json(updatedRequest);
   } catch (error) {
-    return res.status(500).json({ message: error.message });
+    return res.status(error.statusCode || 500).json({ message: error.message });
   }
 };
 
@@ -61,7 +66,7 @@ export const getMyStatistics = async (req, res) => {
     const stats = await leaveRequestService.getStudentStatistics(studentId);
     return res.json(stats);
   } catch (error) {
-    return res.status(500).json({ message: error.message });
+    return res.status(error.statusCode || 500).json({ message: error.message });
   }
 };
 
@@ -71,6 +76,6 @@ export const getClassStatistics = async (req, res) => {
     const stats = await leaveRequestService.getClassStatistics(req.user, classId);
     return res.json(stats);
   } catch (error) {
-    return res.status(500).json({ message: error.message });
+    return res.status(error.statusCode || 500).json({ message: error.message });
   }
 };

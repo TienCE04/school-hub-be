@@ -5,7 +5,7 @@ import { authorize } from "../../shared/middleware/role.middleware.js";
 
 const router = express.Router();
 
-router.post("/", authenticate, controller.createLeaveRequest);
+router.post("/", authenticate, authorize(["STUDENT"]), controller.createLeaveRequest);
 router.get("/my-requests", authenticate, controller.getMyRequests);
 router.get("/class/:classId", authenticate, authorize(["TEACHER", "ADMIN"]), controller.getClassRequests);
 router.patch("/:id/status", authenticate, authorize(["TEACHER", "ADMIN"]), controller.updateStatus);

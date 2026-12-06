@@ -1,158 +1,80 @@
 import prisma from "../../config/prisma.js";
+import { leaveDayRange, lockLeaveDay, excuseLeaveAbsences } from "./leave-attendance.js";
 
-const toIso = (value) => (value ? new Date(value).toISOString() : null);
+const error = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
+const idOf = value => { const id = Number(value); if (!Number.isSafeInteger(id) || id <= 0) throw error("Mã định danh không hợp lệ"); return id; };
+const include = { class: true, student: { select: { id: true, name: true, studentCode: true, avatar: true } }, reviewedBy: { select: { name: true } } };
+const dto = request => ({
+  id: request.id, studentId: request.studentId, classId: request.classId,
+  date: request.date.toISOString(), reason: request.reason, evidence: request.evidence,
+  status: request.status, createdAt: request.createdAt.toISOString(), updatedAt: request.updatedAt.toISOString(),
+  className: request.class?.name, classCode: request.class?.code, student: request.student,
+  reviewedAt: request.reviewedAt?.toISOString() || null, reviewedBy: request.reviewedBy?.name || null,
+  reviewNote: request.reviewNote || null,
+});
+const stats = requests => requests.reduce((sum, row) => {
+  sum.total++; sum[row.status.toLowerCase()]++; return sum;
+}, { total: 0, pending: 0, approved: 0, rejected: 0 });
 
-const toLeaveRequestDto = (request) => ({
-  id: request.id,
-  studentId: request.studentId,
-  classId: request.classId,
-  date: toIso(request.date),
-  reason: request.reason,
-  evidence: request.evidence || null,
-  status: request.status,
-  createdAt: toIso(request.createdAt),
-  className: request.class?.name || null,
-  classCode: request.class?.code || null,
-  student: request.student
-    ? {
-        id: request.student.id,
-        name: request.student.name,
-        studentCode: request.student.studentCode,
-        avatar: request.student.avatar || "",
+export const createLeaveRequestService = ({ database = prisma } = {}) => {
+  const assertMember = async (db, userId, classId, role) => {
+    const member = await db.classMember.findUnique({ where: { userId_classId: { userId, classId } }, include: { user: true } });
+    if (!member || member.status !== "ACTIVE" || member.user.role !== role) throw error("Bạn không có quyền truy cập lớp này", 403);
+  };
+  const assertManager = async (db, user, classId) => {
+    if (user.role !== "ADMIN") await assertMember(db, user.id, classId, "TEACHER");
+  };
+  return {
+    createLeaveRequest: async data => {
+      const classId = idOf(data.classId);
+      const range = leaveDayRange(data.date);
+      const reason = typeof data.reason === "string" ? data.reason.trim() : "";
+      if (!reason || reason.length > 1000) throw error("Lý do phải có từ 1 đến 1.000 ký tự");
+      let evidence = null;
+      if (data.evidence) {
+        try { const url = new URL(data.evidence); if (url.protocol !== "https:" || url.href.length > 2000) throw error(""); evidence = url.href; }
+        catch { throw error("Liên kết minh chứng không hợp lệ"); }
       }
-    : undefined,
-});
-
-const getClassMember = (userId, classId) => prisma.classMember.findUnique({
-  where: { userId_classId: { userId, classId } },
-  include: { user: true },
-});
-
-const assertStudentMember = async (studentId, classId) => {
-  const member = await getClassMember(studentId, classId);
-  if (!member || member.user.role !== "STUDENT") {
-    throw new Error("Student is not a member of this class");
-  }
-};
-
-const assertClassManager = async (user, classId) => {
-  if (user.role === "ADMIN") return;
-
-  const member = await getClassMember(user.id, classId);
-  if (!member || member.user.role !== "TEACHER") {
-    throw new Error("Only a class teacher or admin can perform this action");
-  }
-};
-
-export const createLeaveRequest = async (data) => {
-  if (!Number.isInteger(data.classId) || data.classId <= 0) {
-    throw new Error("Invalid classId");
-  }
-  if (!(data.date instanceof Date) || Number.isNaN(data.date.getTime())) {
-    throw new Error("Invalid date");
-  }
-  if (!data.reason?.trim()) throw new Error("Reason is required");
-
-  await assertStudentMember(data.studentId, data.classId);
-
-  const request = await prisma.leaveRequest.create({
-    data: {
-      studentId: data.studentId,
-      classId: data.classId,
-      date: data.date,
-      reason: data.reason.trim(),
-      evidence: data.evidence || null,
+      return database.$transaction(async tx => {
+        await lockLeaveDay(tx, classId, range.gte);
+        await assertMember(tx, data.studentId, classId, "STUDENT");
+        const duplicate = await tx.leaveRequest.findFirst({ where: {
+          studentId: data.studentId, classId, date: range, status: { in: ["PENDING", "APPROVED"] },
+        } });
+        if (duplicate) throw error("Bạn đã có đơn chờ duyệt hoặc được duyệt cho lớp và ngày này", 409);
+        return dto(await tx.leaveRequest.create({ data: { studentId: data.studentId, classId, date: range.gte, reason, evidence }, include }));
+      }, { maxWait: 10_000, timeout: 30_000 });
     },
-    include: { class: true },
-  });
-
-  return toLeaveRequestDto(request);
-};
-
-export const getStudentLeaveRequests = async (studentId) => {
-  const requests = await prisma.leaveRequest.findMany({
-    where: { studentId },
-    include: { class: true },
-    orderBy: { createdAt: "desc" },
-  });
-
-  return requests.map(toLeaveRequestDto);
-};
-
-export const getClassLeaveRequests = async (user, classId) => {
-  const parsedClassId = Number(classId);
-  if (!Number.isInteger(parsedClassId) || parsedClassId <= 0) {
-    throw new Error("Invalid classId");
-  }
-
-  await assertClassManager(user, parsedClassId);
-
-  const requests = await prisma.leaveRequest.findMany({
-    where: { classId: parsedClassId },
-    include: {
-      class: true,
-      student: {
-        select: { id: true, name: true, studentCode: true, avatar: true },
-      },
+    getStudentLeaveRequests: async studentId => (await database.leaveRequest.findMany({ where: { studentId }, include, orderBy: { createdAt: "desc" } })).map(dto),
+    getStudentStatistics: async studentId => stats(await database.leaveRequest.findMany({ where: { studentId }, select: { status: true } })),
+    getClassLeaveRequests: async (user, rawId) => {
+      const classId = idOf(rawId); await assertManager(database, user, classId);
+      return (await database.leaveRequest.findMany({ where: { classId }, include, orderBy: [{ status: "asc" }, { createdAt: "desc" }] })).map(dto);
     },
-    orderBy: { createdAt: "desc" },
-  });
-
-  return requests.map(toLeaveRequestDto);
-};
-
-export const updateLeaveRequestStatus = async (user, id, status) => {
-  if (!["PENDING", "APPROVED", "REJECTED"].includes(status)) {
-    throw new Error("Invalid leave request status");
-  }
-
-  const request = await prisma.leaveRequest.findUnique({
-    where: { id: Number(id) },
-  });
-  if (!request) throw new Error("Leave request not found");
-
-  await assertClassManager(user, request.classId);
-
-  const updatedRequest = await prisma.leaveRequest.update({
-    where: { id: request.id },
-    data: { status },
-    include: { class: true, student: true },
-  });
-
-  return toLeaveRequestDto(updatedRequest);
-};
-
-export const getStudentStatistics = async (studentId) => {
-  const requests = await prisma.leaveRequest.findMany({ where: { studentId } });
-
-  return requests.reduce(
-    (stats, request) => {
-      stats.total += 1;
-      stats[request.status.toLowerCase()] += 1;
-      return stats;
+    getClassStatistics: async (user, rawId) => {
+      const classId = idOf(rawId); await assertManager(database, user, classId);
+      return stats(await database.leaveRequest.findMany({ where: { classId }, select: { status: true } }));
     },
-    { total: 0, pending: 0, approved: 0, rejected: 0 },
-  );
-};
-
-export const getClassStatistics = async (user, classId) => {
-  const parsedClassId = Number(classId);
-  if (!Number.isInteger(parsedClassId) || parsedClassId <= 0) {
-    throw new Error("Invalid classId");
-  }
-
-  await assertClassManager(user, parsedClassId);
-
-  const requests = await prisma.leaveRequest.findMany({
-    where: { classId: parsedClassId },
-  });
-
-  return requests.reduce(
-    (stats, request) => {
-      stats.total += 1;
-      stats[request.status.toLowerCase()] += 1;
-      return stats;
+    updateLeaveRequestStatus: async (user, rawId, status, rawNote = "") => {
+      const id = idOf(rawId);
+      if (!["APPROVED", "REJECTED"].includes(status)) throw error("Chỉ có thể duyệt hoặc từ chối đơn");
+      const note = typeof rawNote === "string" ? rawNote.trim() : "";
+      if (note.length > 500) throw error("Ghi chú duyệt tối đa 500 ký tự");
+      return database.$transaction(async tx => {
+        const request = await tx.leaveRequest.findUnique({ where: { id } });
+        if (!request) throw error("Không tìm thấy đơn xin nghỉ", 404);
+        await assertManager(tx, user, request.classId);
+        await lockLeaveDay(tx, request.classId, request.date);
+        const saved = await tx.leaveRequest.updateMany({ where: { id, status: "PENDING" }, data: {
+          status, reviewedById: user.id, reviewedAt: new Date(), reviewNote: note || null,
+        } });
+        if (saved.count !== 1) throw error("Đơn đã được xử lý. Hãy tải lại danh sách", 409);
+        const updated = await tx.leaveRequest.findUnique({ where: { id }, include });
+        const sessionIds = status === "APPROVED" ? await excuseLeaveAbsences(tx, updated) : [];
+        return { ...dto(updated), updatedSessionIds: [...new Set(sessionIds)], excusedCount: sessionIds.length };
+      }, { maxWait: 10_000, timeout: 30_000 });
     },
-    { total: 0, pending: 0, approved: 0, rejected: 0 },
-  );
+  };
 };
+export const { createLeaveRequest, getStudentLeaveRequests, getStudentStatistics, getClassLeaveRequests,
+  getClassStatistics, updateLeaveRequestStatus } = createLeaveRequestService();

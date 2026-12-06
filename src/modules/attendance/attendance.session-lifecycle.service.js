@@ -1,5 +1,6 @@
 import { attendanceScheduleEvents } from "./attendance.scheduler-events.js";
 import prisma from "../../config/prisma.js";
+import { lockLeaveDay, applyApprovedSessionLeaves } from "../leave_requests/leave-attendance.js";
 import { notifyAttendanceRecordsChanged, invalidateReminderSchedule, notifyAttendanceOpened } from "./attendance.realtime.js";
 import { hashToken } from "../../shared/utils/hash.js";
 import { findSubjectLessonWindow } from "./attendance.session-timing.js";
@@ -239,7 +240,8 @@ export const rotateTeacherSessionBleToken = async (user, rawSessionId) => {
   };
 };
 
-const finalizeAttendanceSession = async (tx, session, actorId, reason) => {
+export const finalizeAttendanceSession = async (tx, session, actorId, reason) => {
+  await lockLeaveDay(tx, session.classId, session.attendanceDate);
   const now = new Date();
   const transition = await tx.attendanceSession.updateMany({
     where: { id: session.id, status: "ACTIVE" },
@@ -265,10 +267,12 @@ const finalizeAttendanceSession = async (tx, session, actorId, reason) => {
       data: { verificationStatus: "REJECTED" },
     });
   }
-  const absent = await tx.attendanceRecord.updateMany({
+  await tx.attendanceRecord.updateMany({
     where: { sessionId: session.id, status: "PENDING" },
     data: { status: "ABSENT" },
   });
+  await applyApprovedSessionLeaves(tx, session);
+  const absentCount = await tx.attendanceRecord.count({ where: { sessionId: session.id, status: "ABSENT" } });
   await tx.attendanceSessionConfig.updateMany({
     where: { sessionId: session.id },
     data: {
@@ -291,13 +295,13 @@ const finalizeAttendanceSession = async (tx, session, actorId, reason) => {
     action: "FINALIZE_SESSION",
     entityType: "AttendanceSession",
     entityId: session.id,
-    metadata: { absentCount: absent.count, expiredAttemptCount: expiredAttempts.count, reason },
+    metadata: { absentCount, expiredAttemptCount: expiredAttempts.count, reason },
   });
   await tx.attendanceSessionChallenge.updateMany({
     where: { sessionId: session.id, type: "BLE_TOKEN", consumedAt: null },
     data: { consumedAt: now },
   });
-  return { finalized: true, absentCount: absent.count };
+  return { finalized: true, absentCount };
 };
 
 export const endTeacherSession = async (user, rawSessionId) => {
@@ -321,7 +325,7 @@ export const endTeacherSession = async (user, rawSessionId) => {
       absentCount: finalized.absentCount,
       endedAt: toIso(updated.endedAt),
     };
-  });
+  }, { maxWait: 10_000, timeout: 30_000 });
   attendanceScheduleEvents.emit("changed");
   return { sessionId, ...result };
 };
@@ -370,7 +374,7 @@ export const finalizeExpiredAttendanceSessions = async (scope = {}) => {
       const session = await tx.attendanceSession.findUnique({ where: { id } });
       if (!session || session.status !== "ACTIVE" || session.expiresAt > now) return false;
       return (await finalizeAttendanceSession(tx, session, null, "SESSION_EXPIRED")).finalized;
-    });
+    }, { maxWait: 10_000, timeout: 30_000 });
     if (finalized) {
       finalizedCount += 1;
       await notifyAttendanceRecordsChanged({ sessionId: id });

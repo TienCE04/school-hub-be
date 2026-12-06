@@ -29,6 +29,7 @@ model User {
   subjectMembers                SubjectMember[]
   submissions                   Submission[]                   @relation("UserSubmissions")
   leaveRequests                 LeaveRequest[]                 @relation("UserLeaveRequests")
+  leaveRequestsReviewed         LeaveRequest[]                 @relation("LeaveRequestReviewer")
   attendanceSessionsLed         AttendanceSession[]            @relation("AttendanceSessionTeacher")
   attendanceRecords             AttendanceRecord[]             @relation("AttendanceRecordStudent")
   attendanceRecordsReviewed     AttendanceRecord[]             @relation("AttendanceRecordReviewer")
@@ -323,11 +324,15 @@ model LeaveRequest {
   reason            String
   evidence          String?
   status            LeaveRequestStatus @default(PENDING)
+  reviewedById      Int?
+  reviewedAt        DateTime?
+  reviewNote        String?
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
   student           User               @relation("UserLeaveRequests", fields: [studentId], references: [id], onDelete: Cascade)
   class             Class              @relation(fields: [classId], references: [id], onDelete: Cascade)
   attendanceRecords AttendanceRecord[]
+  reviewedBy        User?              @relation("LeaveRequestReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
 
   @@index([studentId])
   @@index([classId])
