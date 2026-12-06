@@ -167,6 +167,7 @@ model Participant {
   userId         Int
   conversationId Int
   lastReadAt     DateTime     @default(now())
+  lastReadMessageId Int       @default(0)
   conversation   Conversation @relation(fields: [conversationId], references: [id])
   user           User         @relation(fields: [userId], references: [id])
 
@@ -176,6 +177,8 @@ model Participant {
 
 model Message {
   id             Int          @id @default(autoincrement())
+  clientMessageId String?
+  revision       BigInt       @unique @default(autoincrement())
   content        String
   isEdited       Boolean      @default(false)
   isDeleted      Boolean      @default(false)
@@ -189,6 +192,7 @@ model Message {
 
   @@index([conversationId, createdAt])
   @@index([senderId])
+  @@unique([senderId, clientMessageId])
 }
 
 model Semester {

@@ -47,6 +47,22 @@ export const initSocket = (server) => {
     console.log(`User connected: ${socket.user?.id} (Socket ID: ${socket.id})`);
 
     registerAttendanceRooms(socket, prisma);
+    let lastTypingAt = 0;
+    socket.on("typing", async (body = {}) => {
+      if (!body || typeof body !== "object") return;
+      const conversationId = Number(body.conversationId);
+      if (!Number.isSafeInteger(conversationId) || conversationId <= 0 || typeof body.isTyping !== "boolean") return;
+      const now = Date.now();
+      if (now - lastTypingAt < (body.isTyping ? 1500 : 250)) return;
+      lastTypingAt = now;
+      try {
+        const participants = await prisma.participant.findMany({ where: { conversationId }, select: { userId: true } });
+        if (!participants.some(p => p.userId === socket.user.id)) return;
+        for (const p of participants) if (p.userId !== socket.user.id) io.to(`user:${p.userId}`).emit("typing", {
+          type: "chat", event: "typing", data: { conversationId, userId: socket.user.id, isTyping: body.isTyping },
+        });
+      } catch (error) { console.error("Typing delivery failed:", error.message); }
+    });
 
     // Join a room specific to the user for direct messages/notifications
     if (socket.user?.id) {

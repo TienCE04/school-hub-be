@@ -9,6 +9,7 @@ router.get('/conversations', authenticate, controller.getConversations);
 router.get('/conversations/private', authenticate, controller.getOrCreatePrivateConversation);
 router.get('/conversations/:id', authenticate, controller.getConversationById);
 router.get('/conversations/:id/messages', authenticate, controller.getMessages);
+router.get('/conversations/:id/changes', authenticate, controller.getChanges);
 router.put('/conversations/:id/read', authenticate, controller.markAsRead);
 router.post('/messages', authenticate, authorize(['TEACHER','STUDENT']), controller.postMessage);
 router.patch('/messages/:id', authenticate, controller.patchMessage);

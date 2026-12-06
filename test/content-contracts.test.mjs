@@ -47,7 +47,7 @@ test("message DTO requires a recipient and content or attachment", () => {
     conversationId: null, receiverId: 9, content: "Xin chào", attachments: [],
   });
   assert.deepEqual(sendMessageDto({ conversationId: "4", attachments: [{ url: "https://files.test/a.png" }] }), {
-    conversationId: 4, receiverId: null, content: "", attachments: [{ url: "https://files.test/a.png" }],
+    conversationId: 4, receiverId: null, content: "", attachments: [{ url: "https://files.test/a.png", name: "a.png", mimeType: "image/png", size: null }],
   });
   assert.throws(() => sendMessageDto({ content: "Xin chào" }), /Conversation ID or Receiver ID/);
   assert.throws(() => sendMessageDto({ conversationId: 4, content: " ", attachments: [] }), /content or attachment/);
