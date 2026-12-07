@@ -768,6 +768,7 @@ enum AttendanceSessionChallengeType {
 
 enum AttendanceAuditAction {
   CREATE_SESSION
+  UPDATE_SESSION
   DELETE_SESSION
   START_SESSION
   STOP_SESSION

@@ -216,6 +216,7 @@ Tất cả route trong nhóm này đều yêu cầu Bearer token.
 | `GET /classes/:classId/sessions` | TEACHER quản lý lớp / ADMIN | `from?`, `to?` | Danh sách phiên trong lớp, kèm môn, thiết bị, cấu hình và số participant |
 | `POST /classes/:classId/sessions` | TEACHER quản lý lớp | `{ subjectId?, startMode, startsAt?, deviceId, config: { durationMinutes: 15|20, ... } }` | Phiên mới ở trạng thái `DRAFT` hoặc `SCHEDULED`; thời lượng phải kết thúc trước giờ kết thúc môn |
 | `GET /sessions/:sessionId` | TEACHER phụ trách phiên / ADMIN | Path session id | Chi tiết phiên, device/config an toàn và số lượng theo trạng thái |
+| `PATCH /sessions/:sessionId` | TEACHER sở hữu phiên / ADMIN | `{ startMode?, startsAt?, config?, expectedUpdatedAt? }`; chỉ phiên chưa bắt đầu, chưa có dữ liệu | Phiên đã cập nhật; đồng bộ lịch và gửi cấu hình mới tới sinh viên |
 | `POST /sessions/:sessionId/start` | TEACHER phụ trách phiên / ADMIN | Path session id | Mở phiên, snapshot roster, tạo record `PENDING`; trả `participantCount` và token BLE ngắn hạn ban đầu |
 | `POST /sessions/:sessionId/ble-token` | TEACHER phụ trách phiên / ADMIN | Path session id | Token BLE mới và thời điểm hết hạn; token cũ bị vô hiệu |
 | `POST /sessions/:sessionId/end` | TEACHER phụ trách phiên / ADMIN | Path session id | Đóng phiên, chuyển record còn `PENDING` thành `ABSENT`, vô hiệu token BLE |

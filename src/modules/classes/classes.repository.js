@@ -61,8 +61,20 @@ export const updatePost = (postId, data) => {
 };
 
 export const deletePost = (postId) => {
-  return prisma.post.delete({
-    where: { id: postId },
+  return prisma.$transaction(async (tx) => {
+    const post = await tx.post.findUnique({
+      where: { id: postId },
+      select: { comments: { select: { id: true } }, submissions: { select: { id: true } } },
+    });
+    if (!post) throw new Error("Post not found");
+    await tx.attachment.deleteMany({ where: { OR: [
+      { postId },
+      { commentId: { in: post.comments.map(comment => comment.id) } },
+      { submissionId: { in: post.submissions.map(submission => submission.id) } },
+    ] } });
+    await tx.comment.deleteMany({ where: { postId } });
+    await tx.submission.deleteMany({ where: { postId } });
+    return tx.post.delete({ where: { id: postId } });
   });
 };
 

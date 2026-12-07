@@ -7,6 +7,7 @@ import { SOCKET_EVENTS } from "../../realtime/events/index.js";
 import { createSocketPayload } from "../../realtime/events/payload.js";
 import { sendPushNotification, sendPushNotificationToUsers } from "../../shared/utils/fcm.js";
 import { publishClassContent } from "./class-content-notifications.js";
+import { canDeletePost } from "./post-permissions.js";
 
 const getClassMember = (userId, classId) => prisma.classMember.findUnique({
   where: { userId_classId: { userId, classId } },
@@ -202,9 +203,9 @@ export const updatePost = async (postId, data, user) => {
 export const deletePost = async (postId, user) => {
   const post = await repo.findPostById(postId);
   if (!post) throw new Error("Post not found");
-  await assertClassMember(user, post.classId);
+  const member = await assertClassMember(user, post.classId);
 
-  if (post.authorId !== user.id && user.role !== "ADMIN") {
+  if (!canDeletePost(user, post, member)) {
     throw new Error("Permission denied to delete this post");
   }
 

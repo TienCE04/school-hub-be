@@ -34,6 +34,7 @@ router.get("/classes/:classId/students", authorize(["TEACHER", "ADMIN"]), contro
 router.get("/classes/:classId/students/:studentId/records", authorize(["TEACHER", "ADMIN"]), controller.getTeacherStudentRecords);
 router.post("/classes/:classId/sessions", authorize(["TEACHER"]), controller.createTeacherSession);
 router.get("/sessions/:sessionId", authorize(["TEACHER", "ADMIN"]), controller.getTeacherSessionDetail);
+router.patch("/sessions/:sessionId", authorize(["TEACHER", "ADMIN"]), controller.updateTeacherSession);
 router.get("/sessions/:sessionId/records", authorize(["TEACHER", "ADMIN"]), controller.getTeacherSessionRecords);
 router.patch("/records/:recordId/review", authorize(["TEACHER", "ADMIN"]), controller.reviewAttendanceRecord);
 router.patch("/records/:recordId/manual-check-in", authorize(["TEACHER", "ADMIN"]), controller.manualCheckInAttendanceRecord);

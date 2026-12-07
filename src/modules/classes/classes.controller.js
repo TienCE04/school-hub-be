@@ -73,8 +73,8 @@ export const updatePost = async (req, res) => {
 
 export const deletePost = async (req, res) => {
   try {
-    const postId = parseInt(req.params.postId);
-    if (isNaN(postId)) return res.status(400).json({ message: "Invalid post ID" });
+    const postId = Number(req.params.postId);
+    if (!Number.isSafeInteger(postId) || postId <= 0) return res.status(400).json({ message: "Invalid post ID" });
     const result = await service.deletePost(postId, req.user);
     res.json(result);
   } catch (e) {

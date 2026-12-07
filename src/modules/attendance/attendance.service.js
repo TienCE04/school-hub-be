@@ -10,6 +10,7 @@ export {
 } from "./attendance.device.service.js";
 export {
   createTeacherSession,
+  updateTeacherSession,
   deleteTeacherSession,
   getTeacherClassSessions,
   getTeacherUpcomingLessonOptions,
