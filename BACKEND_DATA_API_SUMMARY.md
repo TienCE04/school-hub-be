@@ -89,6 +89,8 @@ Schema/migration đã có các bảng dưới đây, nhưng hiện chưa có mod
 |---|---|---|---|
 | `POST /login` | Public | Body `{ email, password }` | `{ accessToken, refreshToken, expiresIn: 900, user }` |
 | `POST /refresh` | Public | Body `{ refreshToken }` | `{ accessToken, refreshToken, expiresIn: 900 }`; token được rotate |
+| `POST /forgot-password` | Public | Body `{ email }`; phản hồi chung, giới hạn 5 lần/15 phút/IP | Hướng dẫn reset nếu email tồn tại |
+| `POST /reset-password` | Public | Body `{ token, newPassword }`; token hết hạn sau 30 phút, dùng một lần | Đổi mật khẩu và thu hồi refresh token |
 | `POST /register` | ADMIN | Body `{ name, email, password, role, studentCode? }` | HTTP 201, user mới không có `password` |
 | `POST /change-password` | Bearer | Body `{ oldPassword, newPassword }`; password mới tối thiểu 6 ký tự | `{ message: "Password changed successfully" }` |
 | `POST /logout` | Bearer | Body `{ refreshToken }` | `{ message: "Logged out" }` |
