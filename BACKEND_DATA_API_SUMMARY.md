@@ -1,270 +1,303 @@
-# School Hub Backend — Data & API Summary
+# School Hub Backend — Data & API hiện trạng
 
-> Cập nhật theo source hiện tại trong `school-hub-be`.
-> Base URL logic: `/api`.
-> Backend hiện có 95 khai báo route trong source; attendance routes được mount tại `/api/attendance` trong `src/app.js`.
+Tài liệu này là catalog theo source backend hiện tại. Base prefix: /api. Các path bên dưới được viết tương đối với prefix đó. Backend mount các module trong src/app.js; chưa có router Admin riêng và chưa có health route trong app hiện tại.
+
+Chi tiết payload và quy tắc của các thao tác quản trị nằm trong ADMIN_CRUD_CHANGES.md.
 
 ## 1. Quy ước chung
 
-- Các route có `authenticate` yêu cầu header `Authorization: Bearer <accessToken>`.
-- Role dùng các giá trị: `ADMIN`, `TEACHER`, `STUDENT`.
-- Lỗi không hoàn toàn thống nhất: một số API trả `{ message }`, một số trả `{ error }`.
-- Date trong JSON thường được serialize thành ISO string. Riêng message trả timestamp epoch milliseconds.
-- File attachment dùng object `{ name, url, mimeType, size }`; một số API cũng nhận trực tiếp URL string.
-- `password` không được trả trong response public của auth/users.
+- Các endpoint có Bearer yêu cầu Authorization: Bearer <accessToken>. Role hợp lệ: ADMIN, TEACHER, STUDENT.
+- Đăng nhập/refresh là public; phần còn lại cần xác thực trừ khi bảng endpoint ghi khác.
+- JSON body tối đa 2 MB ở Express parser. Upload media dùng multipart riêng.
+- DateTime thường trả ISO string; API chat trả createdAt/updatedAt dạng epoch milliseconds.
+- Attachment thường có name, url, mimeType, size. Một số DTO nhận URL string hoặc object.
+- API chưa có một envelope response/error thống nhất. Hầu hết lỗi trả { message } hoặc { error }; attendance trả { error: { code, message }, message }.
+- Các quyền trong bảng là quyền route. Service vẫn có thể kiểm tra membership, quyền sở hữu, trạng thái phiên và quan hệ lớp.
+- Mật khẩu được hash ở database và không được trả trong các DTO public.
 
-## 2. Các bảng dữ liệu trong Prisma
+## 2. Prisma data model
 
-### Nhóm tài khoản, lớp và nội dung
+Prisma datasource là PostgreSQL. Dưới đây là toàn bộ model trong prisma/schema.prisma; danh sách field nêu các field nghiệp vụ chính, ngoài ra nhiều model có id/timestamps và relation fields.
 
-| Bảng | Cột chính / mục đích | Quan hệ chính |
-|---|---|---|
-| `User` | `id`, `name`, `email` unique, `studentCode` unique nullable, `password`, `avatar`, `role`, timestamps | Chủ của profile, token, file; thành viên lớp/môn; tác giả post/comment/message; sinh viên điểm danh |
-| `Class` | `id`, `name`, `description`, `code` unique, `semesterId` nullable cho dữ liệu cũ, timestamps | Thuộc học kỳ; có members, join requests, posts, subject, files, leave requests, attendance sessions |
-| `ClassMember` | `id`, `userId`, `classId`, `joinedAt`; unique `(userId, classId)` | Bảng nối User–Class |
-| `ClassJoinRequest` | `id`, `userId`, `classId`, `status`, timestamps; unique `(userId, classId)` | Yêu cầu tham gia lớp |
-| `Post` | `id`, `title`, `content`, `type`, `dueDate`, `authorId`, `classId`, timestamps | Bài đăng/thông báo hoặc assignment; có attachments, comments, submissions |
-| `Comment` | `id`, `content`, `postId`, `authorId`, timestamps | Bình luận của post; có attachments |
-| `Submission` | `id`, `submittedAt`, `grade`, `feedback`, `status`, `postId`, `studentId`; unique `(studentId, postId)` | Bài nộp assignment; có attachments |
-| `Attachment` | `id`, `name`, `url`, `mimeType`, `size`, nullable `postId/commentId/submissionId/messageId` | File đính kèm dùng chung cho post/comment/submission/message |
+### Tài khoản, lớp, học tập
 
-### Nhóm chat
-
-| Bảng | Cột chính / mục đích | Quan hệ chính |
-|---|---|---|
-| `Conversation` | `id`, `name`, `avatar`, `type`, `privateKey` unique nullable, timestamps | Có participants và messages |
-| `Participant` | `id`, `userId`, `conversationId`, `lastReadAt`; unique `(userId, conversationId)` | Bảng nối User–Conversation, lưu trạng thái đã đọc |
-| `Message` | `id`, `content`, `isEdited`, `isDeleted`, timestamps, `senderId`, `conversationId` | Tin nhắn; có attachments |
-
-### Nhóm lịch học
-
-| Bảng | Cột chính / mục đích | Quan hệ chính |
-|---|---|---|
-| `Semester` | `id`, `semesterName`, `startDate`, `endDate`, `totalWeeks`, `weekRanges` JSON, timestamps | Có nhiều Class và Subject |
-| `Subject` | `id`, `title`, `subjectCode`, `classCode`, `location`, `startTime`, `endTime`, `startDate`, `classId` nullable unique, `semesterId`, `session` | Thuộc semester; có members; có thể liên kết Class |
-| `SubjectMember` | `id`, `userId`, `subjectId`, `joinedAt`; unique `(userId, subjectId)` | Bảng nối User–Subject |
-
-### Nhóm lưu phiên, profile và file
-
-| Bảng | Cột chính / mục đích | Quan hệ chính |
-|---|---|---|
-| `RefreshToken` | `id`, `token` unique, `userId`, `expiresAt`, `createdAt` | Refresh token của User |
-| `DriveFile` | `id`, `name`, `url`, `mimeType`, `size`, `isShared`, `ownerId`, `classId` nullable, timestamps | File cá nhân hoặc file chia sẻ theo lớp |
-| `Profile` | `id`, `phone`, `birthDate`, `story`, `emailPersonal`, `nameSchool`, `nameClass`, `major`, `department`, `title`, `userId` unique | Profile 1–1 với User |
-| `DeviceToken` | `id`, `token` unique, `userId`, `createdAt` | FCM token của thiết bị |
-| `LeaveRequest` | `id`, `studentId`, `classId`, `date`, `reason`, `evidence`, `status`, timestamps | Đơn xin nghỉ; có thể liên kết AttendanceRecord |
-
-### Nhóm điểm danh, BLE và nhận diện khuôn mặt
-
-Schema/migration đã có các bảng dưới đây, nhưng hiện chưa có module route/controller/service REST tương ứng.
-
-| Bảng | Cột chính / mục đích |
+| Model | Dữ liệu chính và liên hệ |
 |---|---|
-| `AttendanceDevice` | `deviceKey`, `name`, `type`, `status`, `ownerId`, `secretHash`, firmware, thời gian pair/last seen |
-| `AttendanceSession` | `classId`, `subjectId`, `teacherId`, `deviceId`, `sessionCode`, ngày/giờ mở phiên, `status` |
-| `AttendanceSessionConfig` | Cấu hình BLE/face/liveness, late, offline, ngưỡng RSSI/similarity, token BLE |
-| `AttendanceRecord` | Kết quả theo `(sessionId, studentId)`: `status`, `verificationStatus`, `source`, score, review, leave request |
-| `AttendanceAttempt` | Lần thử check-in, `clientAttemptId` unique, trạng thái đồng bộ online/offline, vị trí/network/error |
-| `AttendanceBleEvidence` | Bằng chứng BLE: device/session advertised, RSSI, số lần scan, trạng thái xác minh |
-| `AttendanceFaceVerification` | Challenge, model, embedding dimension, similarity/liveness/quality score, evidence URL, trạng thái |
-| `FaceProfile` | Trạng thái đăng ký khuôn mặt theo User, model/version, consent/enrolled time |
-| `FaceEmbeddingSample` | Embedding JSON, dimension, model/version, quality, góc mặt, source URL, active flag |
-| `AttendanceReview` | Lịch sử reviewer, decision (`APPROVE`, `REJECT`, `MARK_PRESENT`, `MARK_ABSENT`, `MARK_EXCUSED`), note |
+| User | name, email unique, studentCode unique nullable, password hash, avatar, role; liên hệ profile, refresh tokens, FCM tokens, lớp/môn, posts/comments/messages, assignments/submissions, leave requests, attendance |
+| Profile | phone, birthDate, story, emailPersonal, nameSchool, nameClass, major, department, title; 1–1 với User |
+| RefreshToken | token unique, userId, expiresAt |
+| DeviceToken | FCM token unique, userId |
+| Class | semesterId nullable, name, description, code unique; có members, join requests, posts, subject, files, leave requests và attendance sessions |
+| ClassMember | userId, classId, joinedAt, status; unique userId + classId |
+| ClassJoinRequest | userId, classId, status, timestamps; unique userId + classId |
+| Post | title, content, type, dueDate, authorId, classId |
+| Comment | content, postId, authorId |
+| Submission | submittedAt, grade, feedback, status, postId, studentId; unique studentId + postId |
+| Attachment | name, url, mimeType, size; có thể tham chiếu post, comment, submission hoặc message |
 
-### Enum quan trọng
+### Lịch học
 
-- `PostType`: `ANNOUNCEMENT`, `ASSIGNMENT`
-- `SubmissionStatus`: `PENDING`, `SUBMITTED`, `LATE`, `GRADED`
-- `JoinRequestStatus`: `PENDING`, `APPROVED`, `REJECTED`
-- `ConversationType`: `PRIVATE`, `GROUP`
-- `SessionType`: `MORNING`, `AFTERNOON`, `EVENING`
-- `LeaveRequestStatus`: `PENDING`, `APPROVED`, `REJECTED`
-- Attendance enums nằm trong `prisma/schema.prisma`, gồm device/session/record/attempt/evidence/face/review status.
+| Model | Dữ liệu chính và liên hệ |
+|---|---|
+| Semester | semesterName, startDate, endDate, totalWeeks, weekRanges JSON; có Classes và Subjects |
+| Subject | title, subjectCode, classCode, location, startTime, endTime, startDate, weekRanges JSON nullable, classId unique nullable, semesterId, session; có SubjectMembers và attendance sessions |
+| SubjectMember | userId, subjectId, joinedAt; unique userId + subjectId |
 
-## 3. REST API hiện có
+weekRanges của Semester là các khoảng tuần học. Subject.weekRanges có thể null để dùng quy tắc tuần của kỳ. classId liên kết lịch với lớp thực tế.
 
-### Auth — `/api/auth`
+### Chat và lưu trữ
 
-| Method + path | Quyền | Input | Output thành công |
-|---|---|---|---|
-| `POST /login` | Public | Body `{ email, password }` | `{ accessToken, refreshToken, expiresIn: 900, user }` |
-| `POST /refresh` | Public | Body `{ refreshToken }` | `{ accessToken, refreshToken, expiresIn: 900 }`; token được rotate |
-| `POST /register` | ADMIN | Body `{ name, email, password, role, studentCode? }` | HTTP 201, user mới không có `password` |
-| `POST /change-password` | Bearer | Body `{ oldPassword, newPassword }`; password mới tối thiểu 6 ký tự | `{ message: "Password changed successfully" }` |
-| `POST /logout` | Bearer | Body `{ refreshToken }` | `{ message: "Logged out" }` |
+| Model | Dữ liệu chính và liên hệ |
+|---|---|
+| Conversation | name, avatar, type, privateKey unique nullable |
+| Participant | userId, conversationId, lastReadAt, lastReadMessageId; unique userId + conversationId |
+| Message | clientMessageId nullable, revision unique, content, isEdited, isDeleted, senderId, conversationId; unique senderId + clientMessageId |
+| DriveFile | name, url, mimeType, size, isShared, ownerId, classId nullable |
+| LeaveRequest | studentId, classId, date, reason, evidence, status, reviewer, review time/note; có thể liên kết AttendanceRecord |
 
-### Profile — `/api/profile`
+### Điểm danh, BLE và khuôn mặt
 
-| Method + path | Quyền | Input | Output |
-|---|---|---|---|
-| `GET /me` | Bearer | Không có | Profile gồm `phone, birthDate, story, emailPersonal, nameSchool, nameClass, major, department, title`; chưa có profile thì các field là `null` |
-| `PATCH /me` | Bearer | Body cho phép các field profile ở trên | Profile sau khi upsert, không gồm `id/userId` |
+Các bảng điểm danh đã có API REST đang mount tại /api/attendance.
 
-### Assignments — `/api/assignments`
+| Model | Mục đích |
+|---|---|
+| AttendanceDevice | Thiết bị do giảng viên đăng ký; deviceKey, owner, type/status, secretHash, lastSeenAt |
+| AttendanceSession | Phiên theo lớp/môn/giảng viên/thiết bị; sessionCode, attendanceDate, startsAt, expiresAt, endedAt, status |
+| AttendanceSessionConfig | requireBle, requireFace, liveness, allowLate, allowManualReview, allowOfflineAttempt, lateAfterMinutes, durationMinutes, ngưỡng BLE và thời hạn attempt/challenge |
+| AttendanceSessionParticipant | Snapshot sinh viên trong phiên, classMemberId và thông tin tên/mã SV tại lúc tạo |
+| AttendanceRecord | Kết quả một sinh viên trong phiên; status, verificationStatus, source, attemptedAt, checkedInAt, score, review, leaveRequest |
+| AttendanceAttempt | clientAttemptId unique, trạng thái sync/verification, timestamp client/server, device/network/location/error |
+| AttendanceBleEvidence | Mã thiết bị/phiên quảng bá, token fingerprint, RSSI, số lần/thời gian scan, trạng thái |
+| AttendanceFaceVerification | challenge, model/version, embedding dimension, similarity/liveness/quality score, evidence, trạng thái |
+| AttendanceSessionChallenge | BLE token hoặc face challenge, gắn với phiên/lần thử và thời gian hết hạn/tiêu thụ |
+| FaceProfile | Consent/trạng thái đăng ký khuôn mặt theo User |
+| FaceEmbeddingSample | Mẫu embedding mã hóa/metadata, model/version, quality, góc mặt, nguồn và active flag |
+| AttendanceReview | Lịch sử quyết định của người duyệt và ghi chú |
+| AttendanceAuditLog | Hành động audit, actor/session/entity và metadata |
 
-| Method + path | Quyền | Input | Output |
-|---|---|---|---|
-| `POST /` | TEACHER/ADMIN | Body `{ title, content, classCode, dueDate, attachments? }` | Post assignment tạo mới, gồm author, class, attachments |
-| `GET /my-tasks` | STUDENT | Không có | `{ upcoming: [], pastDue: [], submitted: [] }`; mỗi item có assignment fields, class và submission hiện tại |
-| `GET /my-submissions` | STUDENT | Không có | Mảng `{ assignment: { id, title, dueDate }, submission: { id, student, status, grade, feedback, submittedAt, attachments } }` |
-| `GET /:id/student-detail` | STUDENT | `id` là post/assignment id | `{ id, title, content, dueDate, classCode, className, submission }` |
-| `GET /:id/teacher-detail` | TEACHER/ADMIN | `id` là assignment id | `{ assignment, stats, students[] }`; stats gồm total/submitted/late/graded/notSubmitted |
-| `POST /:id/submit` | STUDENT | Body `{ attachments: [] }`, bắt buộc có attachment | Submission DTO gồm `id, student, submittedAt, attachments, grade, feedback, status` |
-| `POST /submissions/:id/grade` | TEACHER/ADMIN | Body `{ grade, feedback? }`; grade 0–10 | Submission đã grade, status `GRADED` |
+### Enum
 
-### Classes, posts và comments — `/api/classes`
+- Role: ADMIN, TEACHER, STUDENT.
+- PostType: ANNOUNCEMENT, ASSIGNMENT.
+- SubmissionStatus: PENDING, SUBMITTED, LATE, GRADED.
+- JoinRequestStatus: PENDING, APPROVED, REJECTED.
+- ConversationType: PRIVATE, GROUP.
+- SessionType: MORNING, AFTERNOON, EVENING.
+- LeaveRequestStatus: PENDING, APPROVED, REJECTED.
+- AttendanceDeviceType: TEACHER_PHONE, ESP32; AttendanceDeviceStatus: PENDING, ACTIVE, REVOKED, OFFLINE.
+- AttendanceSessionStatus: DRAFT, SCHEDULED, ACTIVE, ENDED, CANCELLED.
+- AttendanceStatus: PENDING, PRESENT, LATE, ABSENT, EXCUSED, REVIEW, REJECTED.
+- AttendanceVerificationStatus: NOT_STARTED, VERIFYING, VERIFIED, REVIEW_REQUIRED, REJECTED.
+- AttendanceRecordSource: ONLINE, OFFLINE, MANUAL.
+- AttendanceAttemptStatus: PENDING_SYNC, RECEIVED, VERIFYING, VERIFIED, PENDING_REVIEW, REJECTED, EXPIRED.
+- AttendanceEvidenceStatus: PENDING, VERIFIED, FAILED, REVIEW_REQUIRED.
+- AttendanceChallengeType: BLINK, SMILE, TURN_LEFT, TURN_RIGHT, NOD, CAPTURE.
+- FaceProfileStatus: NOT_ENROLLED, PENDING, ACTIVE, SUSPENDED.
+- AttendanceReviewDecision: APPROVE, REJECT, MARK_PRESENT, MARK_ABSENT, MARK_EXCUSED.
+- ClassMemberStatus: ACTIVE, LEFT, SUSPENDED; AttendanceParticipantStatus: ACTIVE, REMOVED.
+- AttendanceSessionChallengeType: BLE_TOKEN, FACE_CHALLENGE.
+- AttendanceAuditAction: CREATE_SESSION, DELETE_SESSION, START_SESSION, STOP_SESSION, FINALIZE_SESSION, CREATE_ATTEMPT, CANCEL_ATTEMPT, REVIEW_RECORD, MANUAL_UPDATE_RECORD, PAIR_DEVICE, REVOKE_DEVICE, ENROLL_FACE, SUSPEND_FACE_PROFILE.
 
-| Method + path | Quyền | Input | Output |
-|---|---|---|---|
-| `GET /` | Bearer | Query `semesterId?` | Mảng class user đang tham gia, lọc theo `Class.semesterId` nếu có; gồm `subjectSessionCount` là số tuần môn được xếp lịch, `membersCount`, `joinedAt` |
-| `GET /by-semester/:semesterId` | STUDENT | Path `semesterId` | `{ semester: { id, semesterName }, classes[] }`; mỗi phần tử là lớp mà sinh viên đang là thành viên ACTIVE trong học kỳ, gồm `id, name, code, description` |
-| `POST /` | TEACHER/ADMIN | Body `{ name, semesterId, description?, code? }`; code bỏ trống sẽ tự sinh 6 số | Class mới: các field của `Class` |
-| `GET /:classCode` | Bearer + member | Path `classCode` | `{ id, name, posts[] }`; post gồm author, attachments, comments |
-| `POST /join` | Bearer | Body `{ code }` | `{ message, classId }`; tạo join request |
-| `GET /:classCode/members` | Bearer + member | Path `classCode` | Mảng member `{ id, name, email, avatar, role, joinedAt }` |
-| `GET /:classCode/members/page` | Bearer + member | Query `page?`, `limit?`, `search?` | `{ students[], teachers[], total, page, limit, totalPages }` |
-| `GET /:classCode/join-requests` | TEACHER/ADMIN của lớp | Path `classCode` | Mảng request pending, kèm user |
-| `POST /:classCode/join-requests/:requestId/handle` | TEACHER/ADMIN của lớp | Body `{ status: "APPROVED" | "REJECTED" }` | `{ message }` |
-| `GET /admin/all` | ADMIN | Query `page?`, `limit?`, `search?` | `{ classes[], total, page, limit, totalPages }`; class có members, subject, counts |
-| `PUT /:id` | ADMIN hoặc teacher của lớp | Body tùy chọn `{ name?, description?, code?, semesterId?, teacherId? }`; học kỳ phải trùng môn đã liên kết | Class sau update |
-| `DELETE /:id` | ADMIN | Path class id | `{ message: "Class deleted successfully" }` |
-| `GET /:id/members/manage` | ADMIN | Query `page?`, `limit?`, `search?` | `{ members[], total, page, limit, totalPages }` |
-| `GET /:id/members/candidates` | ADMIN | Query `search?` | `{ users: [...] }`; nếu search dưới 2 ký tự thì mảng rỗng |
-| `POST /:id/members/manage` | ADMIN | Body `{ addUserIds?: [], removeUserIds?: [] }` hoặc `{ userId, action: "add"|"remove" }` | `{ addedCount, removedCount }` |
-| `POST /posts` | TEACHER/STUDENT/ADMIN + member | Body `{ title, content, type, classCode, dueDate?, attachments? }`; type `ANNOUNCEMENT`/`ASSIGNMENT` | Post mới, gồm author, attachments, class |
-| `GET /posts/:postId` | Bearer + member | Path post id | Post detail gồm author, classId, attachments, comments |
-| `PUT /posts/:postId` | TEACHER/STUDENT/ADMIN + author/admin | Body partial `{ title?, content?, type?, dueDate? }` | Post sau update |
-| `DELETE /posts/:postId` | TEACHER/STUDENT/ADMIN + author/admin | Path post id | `{ message: "Post deleted successfully" }` |
-| `POST /posts/:postId/comments` | Bearer + member | Body `{ content?, attachments? }`; cần content hoặc attachment | Comment mới gồm author, attachments, post/class |
-| `DELETE /posts/:postId/comments/:commentId` | Bearer + author/admin | Path comment id | `{ message: "Comment deleted successfully" }` |
-| `GET /:classCode/posts/:postId/stats` | TEACHER/ADMIN của lớp | Path classCode, postId | `{ totalStudents, submittedCount, notSubmittedCount, lateCount }` |
-| `GET /:classCode/assignments` | Bearer + member | Query `page?`, `limit?` | `{ data: [assignment posts], pagination: { page, limit, total } }` |
+## 3. REST API catalog
 
-### Schedule — `/api/schedule`
+### Auth — /api/auth
 
-| Method + path | Quyền | Input | Output |
-|---|---|---|---|
-| `GET /` | Bearer | Không có | Mảng semester summary `{ id, semesterName, startDate, endDate, totalWeeks, subjectCount }` |
-| `GET /my` | Bearer | Query `semesterId?` | `{ id, semesterName, semesterStartDate, semesterEndDate, totalWeeks, weekRanges, subjects[] }` theo user |
-| `POST /` | ADMIN | Body `{ semesterName, startDate, endDate, totalWeeks?, weekRanges? }` | Semester mới |
-| `PUT /semesters/:id` | ADMIN | Body partial các field semester | Semester sau update |
-| `DELETE /semesters/:id` | ADMIN | Path semester id | `{ message: "Semester deleted successfully" }`; không xóa được nếu còn subject hoặc class |
-| `GET /semesters/:semesterId/subjects` | ADMIN | Path semester id | Mảng subject đã serialize, kèm `class`, `teacher`, `students` |
-| `POST /semesters/:semesterId/import` | ADMIN | Body `{ rows: [...] }`; mỗi row cần `studentCode, subjectCode, classCode, title, startDate, startTime, endTime`; có thể có `location, session, teacherEmail` | `{ importedSubjects, importedRows, message }`; tối đa 2.000 rows |
-| `POST /:semesterId/subjects` | ADMIN | Body `{ title, subjectCode, classCode?, location, session, startTime, endTime, startDate, teacherId?, studentIds?, classId? }` | Subject mới |
-| `PUT /subjects/:id` | ADMIN | Body chỉ cho phép các field subject ở trên | Subject sau update, kèm class/teacher/students |
-| `DELETE /subjects/:id` | ADMIN | Path subject id | `{ message: "Subject deleted successfully" }` |
-
-### Messages — `/api/messages`
-
-| Method + path | Quyền | Input | Output |
-|---|---|---|---|
-| `GET /conversations` | Bearer | Query `skip?`, `take?` | Mảng conversation summary, có participant, lastMessage, `lastTime`, `unreadCount` |
-| `GET /conversations/private` | Bearer | Query `receiverId` | `{ conversationId }`; tạo conversation private nếu chưa có |
-| `GET /conversations/:id` | Bearer + participant | Path conversation id | Conversation summary |
-| `GET /conversations/:id/messages` | Bearer + participant | Query `limit?`, `after?`, `before?` | Mảng Message DTO; `createdAt/updatedAt` là epoch ms, có `sender`, `attachments`, `isRead`, `status` |
-| `PUT /conversations/:id/read` | Bearer + participant | Path conversation id | `{ success: true }` |
-| `POST /messages` | TEACHER/STUDENT | Body `{ conversationId? | receiverId?, content?, attachments? }`; cần content hoặc attachment | Message DTO đã tạo |
-| `PATCH /messages/:id` | Bearer + chính sender | Body `{ content }` | Message DTO đã sửa, `isEdited: true` |
-| `DELETE /messages/:id` | Bearer + chính sender | Path message id | Message DTO sau soft-delete, `isDeleted: true`, content rỗng |
-
-### Drive — `/api/drive`
-
-Tất cả route trong nhóm này đều yêu cầu Bearer token.
-
-| Method + path | Input | Output |
+| Method + path | Quyền | Input và kết quả |
 |---|---|---|
-| `GET /usage` | Không có | `{ personalUsed, personalMax, sharedUsed, sharedMax }`; max lần lượt 2 GB và 5 GB |
-| `POST /upload` | JSON `{ name, url, mimeType, size, isShared, classId? }` | DriveFile mới |
-| `GET /personal` | Không có | Mảng file cá nhân của user |
-| `GET /class/:classId` | Path class id | Mảng file shared, kèm owner `{ id, name, email, avatar }` |
-| `DELETE /:id` | Path file id | HTTP 204, không body |
+| POST /login | Public | { email, password }; accessToken, refreshToken, expiresIn và user |
+| POST /refresh | Public | { refreshToken }; token mới được rotate, trả accessToken, refreshToken, expiresIn |
+| POST /register | ADMIN | Tạo user theo register DTO; HTTP 201, không trả password |
+| POST /change-password | Bearer | { oldPassword, newPassword }; kiểm tra mật khẩu cũ |
+| POST /logout | Bearer | { refreshToken }; thu hồi refresh token tương ứng |
 
-### Users và FCM — `/api/users`
+### Profile — /api/profile
 
-| Method + path | Quyền | Input | Output |
-|---|---|---|---|
-| `GET /search` | Bearer | Query bắt buộc `query` | Tối đa 20 user `{ id, name, email, studentCode, role, avatar }` |
-| `POST /fcm-token` | Bearer | Body `{ token }` | `{ message: "FCM token saved successfully" }` |
-| `DELETE /fcm-token` | Bearer | Query `token` | `{ message: "FCM token deleted successfully" }` |
-| `GET /` | ADMIN | Query `page?`, `limit?`, `role?`, `search?` | `{ users[], total, page, limit, totalPages }`, user kèm profile |
-| `POST /` | ADMIN | Body `{ name, email, password, role?, studentCode?, profile? }` | User mới, không password |
-| `GET /:id` | ADMIN | Path user id | User detail, không password |
-| `PUT /:id` | ADMIN | Body partial `{ name?, email?, role?, studentCode?, profile? }` | User sau update, không password |
-| `POST /:id/reset-password` | ADMIN | Body `{ newPassword }`, tối thiểu 6 ký tự | `{ message: "Password reset successfully" }` |
-| `DELETE /:id` | ADMIN | Path user id | `{ message: "User deleted successfully" }` |
+| Method + path | Quyền | Input và kết quả |
+|---|---|---|
+| GET /me | Bearer | Profile hiện tại; nếu chưa có sẽ trả cấu trúc field profile rỗng |
+| PATCH /me | Bearer | Upsert các field phone, birthDate, story, emailPersonal, nameSchool, nameClass, major, department, title |
 
-### Attendance — `/api/attendance`
+### Users — /api/users
 
-| Method + path | Quyền | Query | Output |
-|---|---|---|---|
-| `GET /my/sessions` | STUDENT | `from?`, `to?`, `classId?`, `status?` | Danh sách phiên mà sinh viên là participant, kèm môn/lớp/giảng viên và trạng thái cá nhân `{ id, sessionId, subjectName, className, classCode, teacherName, attendanceDate, startsAt, expiresAt, room, sessionStatus, myAttendanceStatus, checkedInAt }` |
-| `GET /my/sessions/:sessionId` | STUDENT participant | Path session id | Chi tiết phiên và record của chính sinh viên, kèm `sessionCode`, BLE scan config, `checkInAvailable` và trạng thái face profile |
-| `GET /my/face-profile` | STUDENT | Không có | `{ status, sampleCount, consentAt, consentVersion, modelName, modelVersion, retentionExpiresAt }`; không trả embedding |
-| `POST /my/face-profile/consent` | STUDENT | `{ consentVersion, purposes: ["ATTENDANCE_FACE_VERIFICATION"] }` | Ghi consent, chuyển profile sang `PENDING` |
-| `POST /my/face-profile/enrollment` | STUDENT đã consent | `{ samples: [{ sampleType, embedding, modelName, modelVersion, qualityScore?, yaw?, pitch?, roll?, capturedAt? }] }` | Lưu đúng 3 pose `FRONT/LEFT/RIGHT` và tối đa 1 `EXTRA`; vector được mã hóa AES-256-GCM trước khi lưu |
-| `DELETE /my/face-profile/consent` | STUDENT | Không có | Thu hồi consent, khóa profile và xóa mẫu embedding ngay |
-| `POST /sessions/:sessionId/attempts` | STUDENT participant | `{ clientAttemptId, clientDeviceId? }` | Tạo attempt `RECEIVED`, mặc định có 90 giây cho quét BLE + face challenge; request lặp cùng UUID trả attempt cũ |
-| `DELETE /attempts/:attemptId` | STUDENT sở hữu attempt | Path attempt id | Hủy attempt đang chạy, giải phóng record để sinh viên có thể bắt đầu lại |
-| `POST /attempts/:attemptId/ble-evidence` | STUDENT sở hữu attempt | `{ advertisedSessionCode, token, scanCount, scanDurationMs, rssiMin?, rssiMax?, rssiAverage?, firstSeenAt?, lastSeenAt? }` | Server kiểm tra phiên, device, token challenge còn hạn và cấu hình scan; BLE hợp lệ trả face challenge dùng một lần |
-| `POST /attempts/:attemptId/evidence` | STUDENT sở hữu attempt, BLE đã VERIFIED | `{ challengeNonce, completedChallengeType, probeEmbedding, dimension, modelName, modelVersion, livenessPassed, qualityScore? }` | Server tự tính cosine similarity; tối đa 2 vòng × 5 ảnh tự động và 1 ảnh tự chụp cuối. Trong khi thử lại trả `VERIFYING` và challenge mới; kết quả cuối là `PRESENT`, `LATE`, `REVIEW` hoặc `REJECTED` |
-| `POST /devices/register` | TEACHER | `{ clientDeviceId, name?, appVersion? }` | DTO thiết bị đã đăng ký và `idempotent`; installation ID không lưu nguyên văn |
-| `GET /my/devices` | TEACHER | Không có | Danh sách thiết bị do giảng viên hiện tại sở hữu |
-| `DELETE /devices/:deviceId` | TEACHER owner / ADMIN | Path device id | `{ deviceId, status: "REVOKED" }`; không thu hồi nếu đang phát trong phiên ACTIVE |
-| `GET /classes/:classId/sessions` | TEACHER quản lý lớp / ADMIN | `from?`, `to?` | Danh sách phiên trong lớp, kèm môn, thiết bị, cấu hình và số participant |
-| `POST /classes/:classId/sessions` | TEACHER quản lý lớp | `{ subjectId?, startMode, startsAt?, deviceId, config: { durationMinutes: 15|20, ... } }` | Phiên mới ở trạng thái `DRAFT` hoặc `SCHEDULED`; thời lượng phải kết thúc trước giờ kết thúc môn |
-| `GET /sessions/:sessionId` | TEACHER phụ trách phiên / ADMIN | Path session id | Chi tiết phiên, device/config an toàn và số lượng theo trạng thái |
-| `POST /sessions/:sessionId/start` | TEACHER phụ trách phiên / ADMIN | Path session id | Mở phiên, snapshot roster, tạo record `PENDING`; trả `participantCount` và token BLE ngắn hạn ban đầu |
-| `POST /sessions/:sessionId/ble-token` | TEACHER phụ trách phiên / ADMIN | Path session id | Token BLE mới và thời điểm hết hạn; token cũ bị vô hiệu |
-| `POST /sessions/:sessionId/end` | TEACHER phụ trách phiên / ADMIN | Path session id | Đóng phiên, chuyển record còn `PENDING` thành `ABSENT`, vô hiệu token BLE |
-| `GET /sessions/:sessionId/records` | TEACHER phụ trách phiên / ADMIN | `status?`, `page?`, `limit?` | Roster theo snapshot, trạng thái từng record và tổng hợp số lượng theo trạng thái |
-| `PATCH /records/:recordId/review` | TEACHER phụ trách phiên / ADMIN | `{ decision: "MARK_PRESENT" | "MARK_ABSENT", note }` | Chốt record `REVIEW`, ghi `AttendanceReview` và `AttendanceAuditLog` |
+| Method + path | Quyền | Input và kết quả |
+|---|---|---|
+| GET /search?query=... | Bearer | Tìm tên/email/studentCode; tối đa 20 user public fields |
+| POST /fcm-token | Bearer | { token }; lưu hoặc chuyển token sang user hiện tại |
+| DELETE /fcm-token?token=... | Bearer | Xóa FCM token thuộc user hiện tại |
+| GET / | ADMIN | page, limit, role, search; { users, total, page, limit, totalPages } |
+| POST / | ADMIN | Tạo tài khoản và profile tùy chọn |
+| GET /:id | ADMIN | Chi tiết user và profile, không có password |
+| PUT /:id | ADMIN | Cập nhật thông tin tài khoản/profile |
+| POST /:id/reset-password | ADMIN | { newPassword }; tối thiểu 6 ký tự, thu hồi refresh token |
+| DELETE /:id | ADMIN | Xóa user nếu không vi phạm tự xóa/admin cuối cùng/FK |
 
-Thời gian nhận điểm danh: `durationMinutes` là khoảng đúng giờ kể từ lúc mở phiên thực tế. Nếu `allowLate=true`, cộng thêm `lateAfterMinutes` để tính `expiresAt`. Ví dụ mở 09:00, thời lượng 15 phút và cho muộn 5 phút: trước 09:15 là đúng giờ; từ 09:15 đến trước 09:20 là muộn. Phân loại theo `attempt.initiatedAt` trên server, không theo thời gian xử lý khuôn mặt xong. Thời lượng đúng giờ phải nằm trong buổi học; khoảng cho muộn có thể kéo dài sau giờ kết thúc buổi học.
+### Schedule — /api/schedule
 
-Face retry: sau ảnh không khớp, response giữ `attemptStatus=VERIFYING`, `attendanceStatus=PENDING`, kèm `faceChallenge`, `faceCaptureNumber`, `faceCapturesPerRound=5`, `maxFaceCaptures=11`. `nextStep=RETRY_FACE` yêu cầu tự chụp lại; sau ảnh thứ 5 trả `RETRY_FACE_ROUND` để sinh viên bắt đầu xác thực vòng 2; sau ảnh thứ 10 trả `MANUAL_FACE_FINAL` để sinh viên tự bấm chụp ảnh cuối. Khớp ở bất kỳ lượt nào sẽ chốt ngay. Ảnh thứ 11 vẫn không khớp sẽ chốt `REVIEW` nếu cho phép giảng viên duyệt, hoặc `REJECTED`. Các lượt tuân theo hạn attempt, hạn challenge và trạng thái phiên. Gửi lại nonce đã xử lý không tính thêm lượt; backend trả trạng thái/challenge hiện tại. Không cần thay đổi schema cho luồng retry này.
+| Method + path | Quyền | Input và kết quả |
+|---|---|---|
+| GET / | Bearer | Mảng semester có subjectCount |
+| GET /my?semesterId=... | Bearer | Lịch semester của user; nếu bỏ semesterId dùng kỳ đầu tiên theo danh sách |
+| POST / | ADMIN | Tạo semester; semesterName, startDate, totalWeeks bắt buộc; endDate tự tính |
+| PUT /semesters/:id | ADMIN | Cập nhật semester, kiểm tra ranges với subjects |
+| DELETE /semesters/:id | ADMIN | Chỉ xóa kỳ chưa có subjects/classes |
+| GET /semesters/:semesterId/subjects | ADMIN | Danh sách Subject có teacher, students và class |
+| POST /semesters/:semesterId/import | ADMIN | { rows: [...] }; nhập lịch, tối đa 2.000 dòng |
+| POST /:semesterId/subjects | ADMIN | Tạo Subject, liên kết/tạo lớp và roster |
+| PUT /subjects/:id | ADMIN | Cập nhật Subject, teacher/students/class association |
+| DELETE /subjects/:id | ADMIN | Xóa Subject và SubjectMembers; lớp không bị xóa |
 
-Face enrollment yêu cầu `ATTENDANCE_FACE_ENCRYPTION_KEY_BASE64` là khóa AES 32 byte dạng Base64. Face verification yêu cầu `ATTENDANCE_FACE_SIMILARITY_THRESHOLD` nằm trong khoảng `0..1`; hiện chưa đặt mặc định vì model embedding trên Android chưa được chọn/hiệu chỉnh. Nếu thiếu cấu hình ngưỡng, endpoint trả `503 FACE_VERIFICATION_NOT_CONFIGURED` thay vì tự đoán ngưỡng. `ATTENDANCE_FACE_RETENTION_DAYS` mặc định là 365 ngày; job hàng giờ xóa mẫu hết hạn và metadata score/challenge sau 30 ngày từ khi phiên kết thúc. Phiên ACTIVE tự finalize khi `expiresAt` đã qua; attempt đang mở bị đánh dấu `EXPIRED` khi phiên đóng.
+GET /my trả fields semester, weekRanges và danh sách subjects gồm subjectCode, classCode, classId, giờ học, ngày bắt đầu, weekRanges, session, location và số thành viên. Import gom các dòng lịch theo lớp/khung giờ; cần studentCode, subjectCode, classCode, title, startDate, startTime, endTime; teacherEmail/location/session là tùy chọn tương ứng. Tạo/sửa lịch kiểm tra tuần học và xung đột lịch giảng viên.
 
-Android đang dùng BLE service data UUID `7b7e2401-8d9c-4ea7-a5e1-2c89b47ef201` với frame UTF-8 `v1|<sessionCode>|<token>`. Vì frame lớn hơn giới hạn legacy advertisement, broadcaster cần hỗ trợ BLE extended advertising.
+### Classes, posts, comments — /api/classes
 
-Migration mới `20261020090000_attendance_phase2_face_samples` bổ sung loại mẫu enrollment và hành động liveness đã cấp. Trước khi chạy backend với migration mới, deploy migrations rồi regenerate Prisma Client.
+| Method + path | Quyền route | Input và kết quả |
+|---|---|---|
+| GET /admin/all | ADMIN | page, limit, search; danh sách quản trị lớp |
+| GET /:id/members/manage | ADMIN | page, limit, search; danh sách thành viên trang hóa |
+| GET /:id/members/candidates | ADMIN | search; sinh viên chưa ở lớp, tối đa 15 |
+| PUT /:id | TEACHER/ADMIN | Sửa lớp; teacher chỉ sửa lớp mình phụ trách và không đổi teacherId |
+| DELETE /:id | ADMIN | Xóa lớp nếu không có phiên điểm danh |
+| POST /:id/members/manage | ADMIN | Thêm/xóa member đơn lẻ hoặc batch |
+| GET /by-semester/:semesterId | STUDENT | Các lớp ACTIVE của sinh viên trong kỳ |
+| GET / | Bearer | Lớp user tham gia; query semesterId? |
+| POST /join | Bearer | { code }; yêu cầu tham gia lớp |
+| GET /:classCode/posts | Bearer + thành viên | page, limit; trang posts và commentCount |
+| GET /:classCode | Bearer + thành viên | Chi tiết lớp và posts |
+| GET /:classCode/members/page | Bearer + thành viên | Trang roster, search/page/limit |
+| GET /:classCode/members | Bearer + thành viên | Danh sách thành viên |
+| GET /:classCode/join-requests | TEACHER/ADMIN | Danh sách yêu cầu; service kiểm tra quyền lớp |
+| POST /:classCode/join-requests/:requestId/handle | TEACHER/ADMIN | { status: APPROVED or REJECTED } |
+| POST / | TEACHER/ADMIN | Tạo lớp; code tùy chọn, có thể liên kết lịch phù hợp |
+| POST /posts | TEACHER/STUDENT/ADMIN | Tạo announcement hoặc assignment; classCode trong payload |
+| GET /posts/:postId | Bearer + thành viên | Chi tiết post, author, attachments, comments |
+| PUT /posts/:postId | TEACHER/STUDENT/ADMIN | Tác giả hoặc ADMIN; không đổi type post |
+| DELETE /posts/:postId | TEACHER/STUDENT/ADMIN | Tác giả hoặc ADMIN |
+| POST /posts/:postId/comments | Bearer + thành viên | Tạo comment; content hoặc attachment |
+| PUT /posts/:postId/comments/:commentId | Bearer + thành viên | Sửa comment của chính mình hoặc ADMIN |
+| DELETE /posts/:postId/comments/:commentId | Bearer + thành viên | Xóa comment của chính mình hoặc ADMIN |
+| GET /:classCode/posts/:postId/stats | TEACHER/ADMIN | Thống kê assignment; teacher phải phụ trách lớp |
+| GET /:classCode/assignments | Bearer + thành viên | page/limit; assignments trong lớp |
 
-### Leave requests — `/api/leave-requests`
+Post type là ANNOUNCEMENT hoặc ASSIGNMENT; assignment yêu cầu dueDate và chỉ teacher/admin được tạo/cập nhật. Các thao tác post/comment phát Socket.IO events và notification theo implementation.
 
-| Method + path | Quyền | Input | Output |
-|---|---|---|---|
-| `POST /` | Bearer | Body `{ classId, date, reason, evidence? }` | LeaveRequest DTO: id/studentId/classId/date/reason/evidence/status/createdAt/className/classCode |
-| `GET /my-requests` | Bearer | Không có | Mảng LeaveRequest DTO của user |
-| `GET /class/:classId` | TEACHER/ADMIN quản lý lớp | Path class id | Mảng LeaveRequest DTO, kèm thông tin student |
-| `PATCH /:id/status` | TEACHER/ADMIN quản lý lớp | Body `{ status: "PENDING" | "APPROVED" | "REJECTED" }` | LeaveRequest DTO sau update |
-| `GET /statistics/my` | Bearer | Không có | `{ total, pending, approved, rejected }` |
-| `GET /statistics/class/:classId` | TEACHER/ADMIN quản lý lớp | Path class id | `{ total, pending, approved, rejected }` |
+### Assignments — /api/assignments
 
-### Media upload — `/api/media`
+| Method + path | Quyền | Input và kết quả |
+|---|---|---|
+| POST / | TEACHER/ADMIN | Tạo assignment: title, content, classCode, dueDate, attachments? |
+| GET /my-tasks | STUDENT | { upcoming, pastDue, submitted } |
+| GET /my-submissions | STUDENT | Danh sách assignment và submission hiện tại |
+| GET /:id/student-detail | STUDENT | Chi tiết assignment và submission của sinh viên hiện tại |
+| GET /:id/teacher-detail | TEACHER/ADMIN | Assignment, thống kê và submissions; kiểm tra quyền lớp trong service |
+| POST /:id/submit | STUDENT | { attachments: [...] }; yêu cầu file đính kèm |
+| POST /submissions/:id/grade | TEACHER/ADMIN | { grade, feedback? }; grade từ 0 đến 10 |
 
-| Method + path | Quyền | Input | Output |
-|---|---|---|---|
-| `POST /upload` | Bearer | `multipart/form-data`, field `files`, tối đa 5 file; upload qua Cloudinary | Mảng `{ name, url, mimeType, size }` để dùng lại làm attachment |
+### Messages — /api/messages
 
-## 4. Realtime Socket.IO
+| Method + path | Quyền | Input và kết quả |
+|---|---|---|
+| GET /conversations?skip=0&take=30 | Bearer | Hội thoại của user, thông tin lastMessage/unread |
+| GET /conversations/private?receiverId=... | Bearer | Lấy hoặc tạo hội thoại riêng; trả conversationId |
+| GET /conversations/:id | Thành viên hội thoại | Chi tiết hội thoại |
+| GET /conversations/:id/messages?limit=30&before=...&beforeId=...&after=... | Thành viên hội thoại | Trang message; after đồng bộ update, before/beforeId lấy lịch sử |
+| GET /conversations/:id/changes?afterRevision=0&limit=100 | Thành viên hội thoại | { messages, cursor, hasMore } |
+| PUT /conversations/:id/read | Thành viên hội thoại | { throughMessageId? }; cập nhật read receipt |
+| POST /messages | TEACHER/STUDENT | conversationId hoặc receiverId, content, attachments?, clientMessageId? |
+| PATCH /messages/:id | Bearer; chủ tin nhắn | { content }; sửa tin |
+| DELETE /messages/:id | Bearer; chủ tin nhắn | Thu hồi tin, đánh dấu isDeleted và dọn attachment |
 
-Backend khởi tạo Socket.IO trong `src/server.js`. Payload chung có dạng:
+Chat giới hạn limit 1–100, attachments tối đa 5; tin nhắn có clientMessageId để chống tạo trùng khi retry. DTO có revision tăng dần để đồng bộ thay đổi. Tin bị thu hồi được giữ tombstone isDeleted.
 
-```json
-{
-  "type": "...",
-  "event": "...",
-  "data": {}
-}
-```
+### Drive — /api/drive
 
-Các nhóm event hiện được khai báo: post (`created/updated/deleted`), assignment (`created/updated/deleted`), submission (`created/updated/graded`), comment (`added/deleted`), message (`received/sent/edited/deleted/status_updated`), conversation created, class join request/approve/reject, member added/removed và notification received.
+Tất cả route yêu cầu Bearer.
 
-## 5. Những phần schema/code đã có nhưng API chưa có
+| Method + path | Input và kết quả |
+|---|---|
+| GET /usage | Dung lượng cá nhân/shared đã dùng và mức tối đa 2 GiB/5 GiB |
+| POST /upload | Tạo metadata file từ name, url, mimeType, size, isShared, classId? |
+| GET /personal | File cá nhân của user |
+| GET /class/:classId | File chia sẻ theo lớp |
+| DELETE /:id | Chủ file mới được xóa; trả HTTP 204 |
 
-1. Attendance REST API đã có tổng quan/chi tiết sinh viên, face consent/enrollment/revoke, attempt/BLE/face evidence, lifecycle phiên giảng viên và roster/review. Face verification cần model Android và threshold đã hiệu chỉnh; Android chưa nối các thao tác này.
-2. `src/modules/admin/admin.route.js` và `admin.controller.js` hiện rỗng; admin CRUD thực tế đang nằm ở `/api/users`, `/api/classes`, `/api/schedule`.
-3. Không có endpoint health/status được mount trong `src/app.js`.
-4. Assignment đang có hai cách tạo tương đương: `POST /api/assignments` và `POST /api/classes/posts` với `type: "ASSIGNMENT"`.
-5. Các enum, field và response đang dùng kết hợp raw Prisma object và DTO thủ công; khi tích hợp frontend nên chốt contract riêng cho từng endpoint.
+### Leave requests — /api/leave-requests
+
+| Method + path | Quyền | Input và kết quả |
+|---|---|---|
+| POST / | STUDENT | { classId, date, reason, evidence? }; tạo đơn |
+| GET /my-requests | Bearer | Đơn của user hiện tại |
+| GET /class/:classId | TEACHER/ADMIN | Đơn trong lớp; service xác minh quyền lớp |
+| PATCH /:id/status | TEACHER/ADMIN | { status, note? }; cập nhật và notify |
+| GET /statistics/my | Bearer | Tổng số đơn theo trạng thái |
+| GET /statistics/class/:classId | TEACHER/ADMIN | Thống kê đơn trong lớp |
+
+status nhận PENDING, APPROVED hoặc REJECTED. Duyệt đơn có thể cập nhật record điểm danh liên quan.
+
+### Media — /api/media
+
+| Method + path | Quyền | Input và kết quả |
+|---|---|---|
+| POST /upload | Bearer | multipart/form-data field files, tối đa 5 file; trả mảng { name, url, mimeType, size } |
+
+Upload media đi qua Cloudinary; các URL trả về được gắn vào post/comment/assignment/message sau đó.
+
+### Attendance — /api/attendance
+
+Tất cả route cần Bearer và chạy ensureAttendanceExpiry trước handler.
+
+| Method + path | Quyền | Input và kết quả |
+|---|---|---|
+| GET /my/reminder-schedule | TEACHER/STUDENT | Lịch nhắc điểm danh liên quan user |
+| GET /my/class-reminder-schedule | TEACHER/STUDENT | Lịch nhắc theo lớp của user |
+| GET /my/session-configs | TEACHER/STUDENT | Config các phiên liên quan user |
+| GET /my/sessions | STUDENT | Danh sách phiên điểm danh của sinh viên; hỗ trợ query service |
+| GET /my/sessions/:sessionId | STUDENT | Chi tiết phiên/record của sinh viên |
+| GET /my/face-profile | STUDENT | Trạng thái hồ sơ khuôn mặt |
+| POST /my/face-profile/consent | STUDENT | Ghi nhận đồng ý xử lý khuôn mặt |
+| POST /my/face-profile/enrollment | STUDENT | Đăng ký/cập nhật mẫu khuôn mặt |
+| DELETE /my/face-profile/consent | STUDENT | Thu hồi consent và hồ sơ theo service |
+| POST /sessions/:sessionId/attempts | STUDENT | Tạo attempt check-in; nhận clientAttemptId và dữ liệu attempt theo DTO |
+| POST /sessions/:sessionId/my/relay-beacon | STUDENT | Tạo relay beacon cho phiên đang mở |
+| DELETE /sessions/:sessionId/my/relay-beacon | STUDENT | Thu hồi relay beacon của sinh viên |
+| DELETE /attempts/:attemptId | STUDENT sở hữu attempt | Hủy attempt |
+| POST /attempts/:attemptId/ble-evidence | STUDENT sở hữu attempt | Gửi kết quả scan BLE; server kiểm tra token, device/session và cấu hình |
+| POST /attempts/:attemptId/evidence | STUDENT sở hữu attempt | Gửi face challenge result và embedding; backend so khớp/chốt kết quả |
+| POST /devices/register | TEACHER | Đăng ký thiết bị giảng viên |
+| GET /my/devices | TEACHER | Thiết bị của giảng viên hiện tại |
+| DELETE /devices/:deviceId | TEACHER owner/ADMIN | Thu hồi thiết bị |
+| GET /classes/:classId/lesson-options | TEACHER | Các buổi học có thể lập phiên; query subjectId?, allWeeks? |
+| GET /classes/:classId/sessions | TEACHER/ADMIN | Danh sách phiên lớp; query from?, to? |
+| GET /classes/:classId/students | TEACHER/ADMIN | Thống kê điểm danh theo sinh viên |
+| GET /classes/:classId/students/:studentId/records | TEACHER/ADMIN | Lịch sử điểm danh của sinh viên trong lớp |
+| POST /classes/:classId/sessions | TEACHER | Tạo phiên; subjectId?, startMode, startsAt?, deviceId, config |
+| GET /sessions/:sessionId | TEACHER/ADMIN | Chi tiết phiên |
+| GET /sessions/:sessionId/records | TEACHER/ADMIN | Roster và record; query status?, page?, limit? |
+| PATCH /records/:recordId/review | TEACHER/ADMIN | Quyết định duyệt record và note |
+| PATCH /records/:recordId/manual-check-in | TEACHER/ADMIN | Điểm danh thủ công |
+| PATCH /records/:recordId/status | TEACHER/ADMIN | Sửa trạng thái record |
+| POST /sessions/:sessionId/start | TEACHER/ADMIN | Bắt đầu phiên, snapshot roster và tạo record PENDING |
+| POST /sessions/:sessionId/ble-token | TEACHER/ADMIN | Quay vòng BLE token |
+| POST /sessions/:sessionId/end | TEACHER/ADMIN | Kết thúc phiên/finalize record còn pending |
+| DELETE /sessions/:sessionId | TEACHER/ADMIN | Xóa phiên theo điều kiện lifecycle của service |
+
+Config phiên chấp nhận durationMinutes 15 hoặc 20; lateAfterMinutes trong khoảng 0–240; cấu hình thời lượng và allowLate quyết định cửa sổ chấm đúng giờ/muộn. Cửa sổ đúng giờ kéo dài durationMinutes tính từ startsAt; nếu bật muộn thì cộng lateAfterMinutes vào expiresAt. Kết quả dùng thời điểm attempt do server ghi nhận.
+
+Face verification hiện cho tối đa 11 ảnh: 5 lần tự chụp ở vòng đầu, 5 lần tự chụp ở vòng thứ hai và 1 lần tự chụp cuối. Khi chưa đạt ngưỡng backend trả trạng thái/challenge tiếp theo; ảnh cuối không đạt thì chốt REVIEW nếu phiên cho phép review, nếu không sẽ REJECTED. Kết quả và ngưỡng thực tế phụ thuộc cấu hình face verification của deployment; không nên giả định endpoint sẽ xác thực được nếu thiếu model/threshold được cấu hình.
+
+## 4. Socket.IO realtime
+
+Socket.IO được khởi tạo tại server.js, yêu cầu token ở handshake auth.token hoặc header Authorization; kết nối được đưa vào room user:<id> và class:<id>. Payload event theo dạng { type, event, data }. Event names trong source:
+
+- Bài đăng: post_created, post_updated, post_deleted.
+- Assignment/submission: assignment_created, assignment_updated, assignment_deleted, submission_created, submission_updated, submission_graded.
+- Bình luận: comment_added, comment_updated, comment_deleted.
+- Chat: message_received, message_sent, message_edited, message_deleted, message_status_updated, conversation_created, typing.
+- Lớp: class_join_requested, class_join_approved, class_join_rejected, member_added, member_removed.
+- Điểm danh/thông báo: attendance_records_changed, notification_received.
+
+## 5. Hành vi chưa có trong API mount hiện tại
+
+- Không có endpoint health/status được mount từ src/app.js.
+- Không có router Admin riêng; CRUD admin nằm trong Users, Classes, Schedule và Auth.
+- Socket.IO có event realtime, nhưng không phải REST endpoint.
+- Backend app hiện mount auth, profile, assignments, classes, schedule, messages, drive, users, leave-requests, media và attendance.

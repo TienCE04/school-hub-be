@@ -1,342 +1,183 @@
-# Admin CRUD – Backend Change Summary
+# Admin CRUD — trạng thái backend hiện tại
 
-Tài liệu này tổng hợp các thay đổi backend phục vụ CRUD Admin cho School Hub.
+Tài liệu này mô tả các API quản trị đang được mount trong source backend, không phải danh sách thay đổi của một release riêng. Base path là /api; endpoint cần đăng nhập dùng Bearer access token.
 
-## 1. Phạm vi
+## 1. Phạm vi và phân quyền
 
-Đã hoàn thiện các nhóm chức năng:
+Backend chưa có router Admin riêng. Chức năng quản trị được phân bố ở Users, Classes và Schedule:
 
-- Quản lý tài khoản người dùng.
-- Quản lý lớp học.
-- Quản lý học kỳ.
-- Quản lý môn học/lịch học trong học kỳ.
-
-Các chức năng dùng lại schema Prisma hiện có, không thêm migration mới riêng cho CRUD Admin.
-
-## 2. Quyền truy cập
-
-Tất cả endpoint bên dưới đều yêu cầu Bearer token.
-
-| Nhóm | Endpoint | Quyền |
+| Nghiệp vụ | Endpoint chính | Quyền route |
 |---|---|---|
-| Users | `/api/users`, `/api/users/:id` | `ADMIN` |
-| Semesters | `/api/schedule/semesters/:id` | `ADMIN` |
-| Subjects | `/api/schedule/semesters/:semesterId/subjects` | `ADMIN` |
-| Classes – list/manage | `/api/classes/admin/all`, `DELETE /api/classes/:id`, `/members/manage` | `ADMIN` |
-| Classes – update | `PUT /api/classes/:id` | `ADMIN`, `TEACHER` |
-
-Teacher khi sửa lớp vẫn phải là thành viên có role `TEACHER` của lớp đó. Admin được bypass kiểm tra thành viên.
-
-## 3. Users API
-
-### Endpoint
-
-```http
-GET    /api/users?page=1&limit=20&role=STUDENT&search=nguyen
-POST   /api/users
-GET    /api/users/:id
-PUT    /api/users/:id
-POST   /api/users/:id/reset-password
-DELETE /api/users/:id
-```
-
-`GET /api/users` trả về:
-
-```json
-{
-  "users": [],
-  "total": 0,
-  "page": 1,
-  "limit": 20,
-  "totalPages": 0
-}
-```
-
-Query hỗ trợ:
-
-- `page`: mặc định `1`.
-- `limit`: mặc định `20`, tối đa `100`.
-- `role`: `ADMIN`, `TEACHER`, `STUDENT`.
-- `search`: tìm theo `name`, `email`, `studentCode`.
-
-### Body mẫu
-
-Admin tạo tài khoản bằng `POST /api/users`; hồ sơ sinh viên gửi cùng payload:
-
-```json
-{
-  "name": "Nguyen Van A",
-  "email": "a@example.edu.vn",
-  "password": "minimum-6-chars",
-  "role": "STUDENT",
-  "studentCode": "SV001",
-  "profile": {
-    "phone": "0900000000",
-    "birthDate": "2005-01-01",
-    "emailPersonal": "a.personal@example.com",
-    "nameSchool": "School of Computing",
-    "nameClass": "K70-IT1",
-    "major": "Computer Science",
-    "department": "Information Technology",
-    "title": "",
-    "story": ""
-  }
-}
-```
-
-`PUT /api/users/:id` cũng nhận object `profile`; API list/detail trả các trường hồ sơ này cùng tài khoản.
-
-```json
-PUT /api/users/12
-{
-  "name": "Nguyen Van A",
-  "email": "a@example.com",
-  "role": "STUDENT",
-  "studentCode": "20260001"
-}
-```
-
-```json
-POST /api/users/12/reset-password
-{
-  "newPassword": "new-password-123"
-}
-```
-
-### Quy tắc nghiệp vụ
-
-- Mật khẩu reset phải có tối thiểu 6 ký tự.
-- Student bắt buộc có `studentCode`.
-- Đổi role khỏi `STUDENT` sẽ xóa `studentCode`.
-- Admin không thể tự hạ role của mình hoặc tự xóa tài khoản.
-- Không thể xóa admin cuối cùng trong hệ thống.
-- Xóa user là hard delete; nếu user đang được tham chiếu bởi dữ liệu lịch sử, database constraint có thể từ chối thao tác.
-
-### Thay đổi liên quan
-
-- `register.dto.js` hiện nhận `studentCode` và normalize `name/email`.
-- Route FCM được đặt trước route động `/:id` để `DELETE /api/users/fcm-token` không bị bắt nhầm vào delete user.
-- Đã loại bỏ log request login chứa dữ liệu nhạy cảm.
-
-## 4. Classes API
-
-### Endpoint
-
-```http
-GET    /api/classes/admin/all?page=1&limit=20&search=math
-GET    /api/classes/:id/members/manage?page=1&limit=12&search=nguyen
-GET    /api/classes/:id/members/candidates?search=SV001
-GET    /api/classes/:classCode/members/page?page=1&limit=20&search=nguyen
-PUT    /api/classes/:id
-DELETE /api/classes/:id
-POST   /api/classes/:id/members/manage
-```
+| Tài khoản | /api/users CRUD, reset mật khẩu | ADMIN |
+| Danh sách và thành viên lớp | /api/classes/admin/all, /:id/members/manage, /:id/members/candidates | ADMIN |
+| Sửa/xóa lớp | PUT/DELETE /api/classes/:id | TEACHER/ADMIN cho PUT; ADMIN cho DELETE |
+| Học kỳ, môn và lịch | /api/schedule | ADMIN với các thao tác ghi và danh sách môn quản trị |
+| Tạo lớp từ mã lịch | POST /api/classes | TEACHER/ADMIN |
+| Đăng ký tài khoản | POST /api/auth/register | ADMIN |
 
-`GET /api/classes/admin/all` trả về danh sách có:
+Route role chỉ là lớp kiểm soát đầu vào. Một số thao tác còn kiểm tra quyền sở hữu hoặc thành viên lớp trong service. Ví dụ, TEACHER chỉ sửa được lớp mình là giảng viên thành viên; ADMIN được bỏ qua điều kiện đó. TEACHER không được đổi người phụ trách lớp.
 
-- Thông tin lớp: `id`, `name`, `description`, `code`.
-- Danh sách giảng viên (`members`); sinh viên được lấy riêng theo trang khi mở quản lý thành viên.
-- `membersCount` (toàn bộ thành viên), `postsCount`.
-- Subject đang liên kết nếu có.
-- Thông tin phân trang.
+## 2. Quản lý tài khoản
 
-`GET /api/classes/:id/members/manage` trả `members`, `total`, `page`, `limit`, `totalPages`; tìm theo tên, email, mã SV, giới hạn tối đa 50 người/trang. `GET /api/classes/:id/members/candidates` nhận từ khóa ít nhất 2 ký tự và trả tối đa 15 sinh viên chưa ở lớp.
-
-Tab thành viên trong chi tiết lớp dùng `GET /api/classes/:classCode/members/page`, trả `teachers` và `students` theo trang (tối đa 50 sinh viên/trang), cùng `total` và `totalPages`. Endpoint `/members` cũ vẫn trả mảng đầy đủ cho client đang dùng nó.
+### API
 
-### Body cập nhật lớp
+| Method | Endpoint | Ghi chú |
+|---|---|---|
+| GET | /api/users?page=1&limit=20&role=STUDENT&search=nguyen | ADMIN; tìm theo tên, email, mã sinh viên |
+| POST | /api/users | ADMIN; tạo user và có thể tạo profile cùng lúc |
+| GET | /api/users/:id | ADMIN |
+| PUT | /api/users/:id | ADMIN; cập nhật các field được gửi |
+| POST | /api/users/:id/reset-password | ADMIN; body có newPassword |
+| DELETE | /api/users/:id | ADMIN |
+| POST | /api/auth/register | ADMIN; endpoint đăng ký tài khoản tương đương auth, payload theo register DTO |
 
-```json
-PUT /api/classes/10
-{
-  "name": "Software Engineering - A",
-  "description": "Updated description",
-  "code": "SE-A-2026",
-  "teacherId": 25
-}
-```
+Danh sách users có dạng { users, total, page, limit, totalPages }. page mặc định là 1; limit mặc định 20 và được giới hạn trong khoảng 1–100. role nhận ADMIN, TEACHER hoặc STUDENT. Kết quả list/detail/create/update không trả password.
 
-`teacherId: null` dùng để bỏ toàn bộ giảng viên phụ trách.
+POST /api/users nhận name, email, password, role, studentCode? và profile?; role mặc định STUDENT. Ví dụ:
 
-### Body quản lý member
+    {
+      "name": "Nguyen Van A",
+      "email": "a@example.edu.vn",
+      "password": "minimum-6-chars",
+      "role": "STUDENT",
+      "studentCode": "SV001",
+      "profile": {
+        "phone": "0900000000",
+        "birthDate": "2005-01-01",
+        "emailPersonal": "a.personal@example.com",
+        "nameSchool": "School of Computing",
+        "nameClass": "K70-IT1",
+        "major": "Computer Science",
+        "department": "Information Technology",
+        "title": "",
+        "story": ""
+      }
+    }
 
-Có thể dùng dạng một member:
-
-```json
-POST /api/classes/10/members/manage
-{
-  "action": "add",
-  "userId": 31
-}
-```
-
-POST trả về `addedCount` và `removedCount`; Admin tải lại trang thành viên sau thao tác.
-
-Hoặc dùng batch:
-
-```json
-POST /api/classes/10/members/manage
-{
-  "addUserIds": [31, 32],
-  "removeUserIds": [33]
-}
-```
-
-### Quy tắc xóa lớp
-
-- Xóa member và join request theo quan hệ cascade của schema.
-- Dọn post, comment, submission và attachment liên quan.
-- Subject liên kết sẽ được unlink, không xóa subject.
-- Không cho xóa lớp đã có attendance session để bảo toàn dữ liệu điểm danh.
-
-## 5. Semesters API
-
-### Endpoint
-
-```http
-GET    /api/schedule
-POST   /api/schedule
-PUT    /api/schedule/semesters/:id
-DELETE /api/schedule/semesters/:id
-```
-
-Danh sách học kỳ có thêm `subjectCount` để hiển thị thống kê nhanh.
-
-### Body mẫu
-
-```json
-POST /api/schedule
-{
-  "semesterName": "2026.1",
-  "startDate": "2026-09-01",
-  "endDate": "2027-01-15"
-}
-```
-
-`totalWeeks` và `weekRanges` có thể truyền từ client. Nếu bỏ trống, backend tự tính số tuần và tạo range mặc định:
-
-```json
-{
-  "totalWeeks": 20,
-  "weekRanges": [
-    { "startWeek": 1, "endWeek": 20 }
-  ]
-}
-```
-
-### Validation
-
-- Tên học kỳ không được rỗng.
-- Ngày kết thúc phải sau hoặc bằng ngày bắt đầu.
-- `totalWeeks` phải là số nguyên dương.
-- Không cho xóa học kỳ đã có subject.
-
-## 6. Subjects/Schedules API
-
-### Endpoint
+Profile hỗ trợ phone, birthDate, emailPersonal, nameSchool, nameClass, major, department, title và story. Field profile rỗng được lưu thành null.
 
-```http
-GET    /api/schedule/semesters/:semesterId/subjects
-POST   /api/schedule/semesters/:semesterId/import
-POST   /api/schedule/:semesterId/subjects
-PUT    /api/schedule/subjects/:id
-DELETE /api/schedule/subjects/:id
-```
+PUT /api/users/:id nhận các field cần sửa trong name, email, role, studentCode, profile. Student phải luôn có studentCode; khi chuyển user khỏi STUDENT, studentCode được xóa. Tên/email được trim, email viết thường. Email và studentCode có unique constraint.
 
-Endpoint GET dành cho Admin trả về subject kèm:
+Reset password nhận { "newPassword": "..." }; mật khẩu tối thiểu 6 ký tự, backend hash bằng bcrypt và thu hồi toàn bộ refresh token của user đó.
 
-- `teacher`.
-- `students`.
-- `class` liên kết.
-- Thông tin thời gian, phòng, ca học và mã lớp.
+Các giới hạn khi xóa/cập nhật:
 
-Import lịch dùng body `{ "rows": [...] }`. Mỗi dòng yêu cầu `studentCode`, `subjectCode`, `title`, `classCode`, `startDate` (YYYY-MM-DD, ngày học đầu tiên), `startTime`, `endTime`; có thể thêm `location`, `session`, `teacherEmail`. Lịch được app hiện tại lặp mỗi tuần dựa trên `startDate` trong phạm vi học kỳ. Các dòng chung mã môn, mã lớp và khung giờ được gộp thành một môn và nhận nhiều sinh viên. Backend xác thực toàn bộ mã sinh viên/giảng viên trước khi lưu transaction; tối đa 2.000 dòng.
+- Admin không thể tự hạ role khỏi ADMIN hoặc tự xóa tài khoản.
+- Không thể xóa admin cuối cùng.
+- Xóa user là hard delete. Nếu quan hệ dữ liệu học tập/lịch sử bị foreign key bảo vệ, API trả lỗi và không xóa được user.
+- Lỗi CRUD users hiện thường trả JSON { message } với HTTP 400; user không tồn tại ở GET detail trả HTTP 404.
 
-### Body tạo subject
+## 3. Quản lý lớp
 
-```json
-POST /api/schedule/3/subjects
-{
-  "title": "Software Engineering",
-  "subjectCode": "SE101",
-  "classCode": "SE-A-2026",
-  "location": "Room 301",
-  "session": "MORNING",
-  "startDate": "2026-09-05",
-  "startTime": "2026-09-05T07:00:00.000Z",
-  "endTime": "2026-09-05T09:00:00.000Z",
-  "teacherId": 25,
-  "studentIds": [31, 32]
-}
-```
+### API
 
-`classCode` có thể bỏ trống khi tạo; backend sẽ sinh mã 6 chữ số.
+| Method | Endpoint | Quyền | Kết quả |
+|---|---|---|---|
+| GET | /api/classes/admin/all?page=1&limit=20&search=math | ADMIN | { classes, total, page, limit, totalPages } |
+| GET | /api/classes/:id/members/manage?page=1&limit=20&search=nguyen | ADMIN | Trang thành viên của lớp |
+| GET | /api/classes/:id/members/candidates?search=SV001 | ADMIN | { users }; tối đa 15 sinh viên phù hợp |
+| POST | /api/classes/:id/members/manage | ADMIN | Thêm/xóa một hoặc nhiều thành viên |
+| PUT | /api/classes/:id | TEACHER/ADMIN | Cập nhật lớp; một số field chỉ ADMIN được đổi |
+| DELETE | /api/classes/:id | ADMIN | Xóa lớp nếu không có phiên điểm danh |
 
-### Body cập nhật subject
+Danh sách lớp tìm theo name hoặc code, sắp xếp lớp mới trước. Mỗi phần tử gồm thông tin lớp, các thành viên role TEACHER, membersCount, postsCount và subject đang liên kết. Phân trang giống users, limit tối đa 100.
 
-```json
-PUT /api/schedule/subjects/101
-{
-  "location": "Room 402",
-  "session": "AFTERNOON",
-  "teacherId": 26
-}
-```
+Trang members/manage tìm theo tên/email/mã sinh viên, mặc định 20 và tối đa 50 thành viên mỗi trang. candidates chỉ tìm khi từ khóa dài ít nhất 2 ký tự; chỉ trả sinh viên chưa nằm trong lớp.
 
-Khi truyền `teacherId: null`, giảng viên hiện tại sẽ được bỏ gán. Backend kiểm tra:
+PUT /api/classes/:id có thể nhận name, description, semesterId, code và teacherId:
 
-- `teacherId` phải trỏ tới user role `TEACHER`.
-- `studentIds` phải trỏ tới user role `STUDENT`.
-- `session` chỉ nhận `MORNING`, `AFTERNOON`, `EVENING`.
-- `endTime` phải sau `startTime`.
-- Các datetime phải hợp lệ.
+    {
+      "name": "Software Engineering - A",
+      "description": "Updated description",
+      "semesterId": 3,
+      "code": "SE-A-2026",
+      "teacherId": 25
+    }
 
-Khi xóa subject, subject bị xóa cùng các `SubjectMember`; class liên kết không bị xóa.
+name và code sau trim không được rỗng; code phải duy nhất. semesterId phải là học kỳ tồn tại. Nếu lớp đã liên kết Subject thì học kỳ lớp phải khớp học kỳ Subject. teacherId phải là user TEACHER; gửi null để bỏ giảng viên phụ trách. Chỉ ADMIN được gửi teacherId. Khi đổi giảng viên, backend đồng bộ thành viên TEACHER của lớp và Subject; lịch của giảng viên mới phải không bị trùng.
 
-## 7. Files chính đã thay đổi
+Có thêm cơ chế nối lại lịch cũ khi ADMIN cập nhật code hoặc semesterId của lớp chưa có Subject liên kết: backend tìm Subject cùng classCode + semesterId, nối Subject.classId và gắn các thành viên Subject vào lớp. Với TEACHER, chỉ lịch được gán cho chính giảng viên mới được nối. Nếu lịch đã thuộc một lớp khác, thao tác bị từ chối. Việc cập nhật mã lớp cũng đồng bộ classCode của Subject đang gắn.
 
-### Users
+Quản lý thành viên chấp nhận một trong hai dạng:
 
-- `src/modules/users/users.route.js`
-- `src/modules/users/users.controller.js`
-- `src/modules/users/users.service.js`
-- `src/modules/profile/profile.service.js` (dữ liệu hồ sơ dùng model `Profile` sẵn có)
-- `src/modules/auth/dto/register.dto.js`
+    { "action": "add", "userId": 31 }
 
-### Classes
+hoặc:
 
-- `src/modules/classes/classes.route.js`
-- `src/modules/classes/classes.controller.js`
-- `src/modules/classes/classes.service.js`
-- `src/modules/classes/classes.repository.js`
+    { "addUserIds": [31, 32], "removeUserIds": [33] }
 
-### Schedule/Semesters/Subjects
+action nhận add/remove. Backend trả { addedCount, removedCount }; userId phải tồn tại. API này quản lý thành viên lớp, không tự giới hạn danh sách ở STUDENT.
 
-- `src/modules/schedule/schedule.route.js`
-- `src/modules/schedule/schedule.controller.js`
-- `src/modules/schedule/schedule.service.js`
-- `src/modules/schedule/schedule.repository.js`
-- `src/modules/schedule/dto/semester.dto.js`
-- `src/app.js` (giới hạn JSON body cho file import)
+Xóa lớp chạy transaction. Backend từ chối nếu lớp từng có AttendanceSession để giữ lịch sử điểm danh. Nếu đủ điều kiện, xóa attachments của post/comment/submission, comments, submissions, posts và liên kết Subject.classId; bản ghi Subject và lịch học không bị xóa. Members/join requests được xóa theo quan hệ của schema.
 
-## 8. Kiểm tra đã chạy
+## 4. Quản lý học kỳ
 
-```bash
-npm run build          # Prisma generate
-npx prisma validate
-node --check <backend-files>
-```
+### API
 
-Frontend đã chạy build và lint thành công sau khi nối các endpoint Admin.
+| Method | Endpoint | Quyền |
+|---|---|---|
+| GET | /api/schedule | Bearer; trả danh sách học kỳ |
+| POST | /api/schedule | ADMIN |
+| PUT | /api/schedule/semesters/:id | ADMIN |
+| DELETE | /api/schedule/semesters/:id | ADMIN |
 
-## 9. Lưu ý khi test tích hợp
+Danh sách trả mảng học kỳ gồm id, semesterName, startDate, endDate, totalWeeks, weekRanges và subjectCount.
 
-Để test đầy đủ API cần cấu hình:
+Tạo học kỳ bắt buộc semesterName, startDate và totalWeeks. Backend tự tính endDate theo ngày bắt đầu và số tuần; không lấy endDate từ request. weekRanges không bắt buộc; mặc định là một range bao phủ từ tuần 1 đến totalWeeks. Range có thể dùng dạng object { startWeek, endWeek } hoặc cặp [startWeek, endWeek]. Các range phải tăng dần, không chồng nhau và nằm trong số tuần của kỳ.
 
-- `DATABASE_URL` trỏ tới PostgreSQL.
-- `JWT_SECRET` hợp lệ.
-- Redis/Firebase nếu test các luồng realtime hoặc notification.
+Ví dụ:
 
-Nên test theo thứ tự: tạo user → tạo semester → tạo subject/gán teacher → tạo class → kiểm tra class/subject/member.
+    {
+      "semesterName": "2026.1",
+      "startDate": "2026-09-01",
+      "totalWeeks": 20,
+      "weekRanges": [
+        { "startWeek": 1, "endWeek": 8 },
+        { "startWeek": 10, "endWeek": 20 }
+      ]
+    }
 
-Nếu database báo thiếu bảng `AttendanceSession`, chạy migration đã có trong repo trước khi dùng API điểm danh: `npx prisma migrate deploy`, sau đó `npx prisma generate`. Danh sách lớp Admin không còn truy vấn số phiên điểm danh nên vẫn trả danh sách rỗng khi chưa tạo lớp.
+Update nhận các field tương tự; field bỏ qua giữ giá trị cũ, endDate được tính lại. Backend kiểm tra weekRanges của các Subject trước khi chấp nhận chỉnh sửa kỳ. Không thể xóa học kỳ đang có Subject hoặc Class.
+
+## 5. Quản lý môn/lịch học và nhập lịch
+
+### API
+
+| Method | Endpoint | Quyền |
+|---|---|---|
+| GET | /api/schedule/semesters/:semesterId/subjects | ADMIN |
+| POST | /api/schedule/:semesterId/subjects | ADMIN |
+| PUT | /api/schedule/subjects/:id | ADMIN |
+| DELETE | /api/schedule/subjects/:id | ADMIN |
+| POST | /api/schedule/semesters/:semesterId/import | ADMIN |
+
+Danh sách môn admin được sắp theo ngày bắt đầu, giờ bắt đầu và tên; mỗi Subject có class, teacher, students, classId, semesterId, classCode, session, location, startDate, startTime, endTime, weekRanges và số thành viên sinh viên.
+
+Tạo môn cần title, subjectCode, location, session, startDate, startTime, endTime. session là MORNING, AFTERNOON hoặc EVENING; endTime phải sau startTime. teacherId và studentIds là tùy chọn nhưng phải trỏ tới user đúng role. Có thể truyền classId để gắn lớp có sẵn hoặc classCode để tìm/tạo lớp; nếu bỏ classCode backend tạo mã 6 chữ số. Lớp phải thuộc cùng học kỳ và không được gắn với lịch khác. Subject và lớp/roster được cập nhật trong transaction. weekRanges được kiểm tra theo học kỳ.
+
+Ví dụ:
+
+    {
+      "title": "Software Engineering",
+      "subjectCode": "SE101",
+      "classCode": "SE-A-2026",
+      "location": "Room 301",
+      "session": "MORNING",
+      "startDate": "2026-09-05",
+      "startTime": "2026-09-05T07:00:00+07:00",
+      "endTime": "2026-09-05T09:00:00+07:00",
+      "teacherId": 25,
+      "studentIds": [31, 32]
+    }
+
+Update Subject nhận một phần của title, subjectCode, classCode, location, session, startDate, startTime, endTime, weekRanges, classId, teacherId, studentIds. Field không được hỗ trợ sẽ bị từ chối. teacherId: null gỡ teacher; studentIds thay toàn bộ danh sách sinh viên của Subject; classId: null bỏ liên kết lớp. Đổi giờ/tuần/giảng viên sẽ kiểm tra xung đột lịch giảng viên. Đổi classCode của Subject đang có lớp sẽ đồng bộ mã lớp đó.
+
+Import nhận { "rows": [...] } và tối đa 2.000 dòng. Mỗi dòng cần studentCode, subjectCode, classCode, title, startDate, startTime, endTime; location mặc định “Chưa có phòng”, session có thể bỏ qua để suy ra theo giờ địa phương, teacherEmail là tùy chọn. Giờ dạng HH:mm được hiểu theo Asia/Ho_Chi_Minh. Các dòng cùng khóa lịch/lớp được gộp thành Subject và nhận nhiều sinh viên; thông tin môn trong các dòng cùng nhóm phải đồng nhất. Backend kiểm tra toàn bộ mã sinh viên/giảng viên và xung đột lịch trước khi commit transaction. API trả importedSubjects, importedRows và message. Lớp phù hợp được tạo hoặc tái sử dụng, Subject.classId được gắn, roster lớp được đồng bộ.
+
+Khi xóa Subject, các SubjectMember bị xóa theo quan hệ; lớp liên kết vẫn còn và attendance session đặt subjectId thành null theo quan hệ schema. Học kỳ đang chứa Subject không thể xóa.
+
+## 6. Quan hệ giữa tạo lớp và lịch
+
+POST /api/classes (TEACHER/ADMIN) nhận name, semesterId, description? và code?. Nếu gửi mã đã có Subject thuộc học kỳ đó, backend tạo lớp với đúng mã, liên kết Subject.classId và thêm người tạo cùng các thành viên được gán trong lịch vào lớp. TEACHER chỉ được tạo từ lịch được gán cho mình; ADMIN có thể tạo từ lịch phù hợp. Nếu không có mã, backend tạo mã 6 chữ số. Không thể tái sử dụng một Subject đã liên kết với lớp khác.
+
+Các endpoint quản trị dùng các model hiện có trong prisma/schema.prisma. Đối chiếu source: users, classes, schedule services/controllers/DTO/repositories và prisma/schema.prisma.
