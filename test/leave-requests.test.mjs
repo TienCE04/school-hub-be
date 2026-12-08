@@ -29,11 +29,15 @@ const fixture = () => {
     classMember: { findUnique: async ({ where }) => ({ status: state.activeMember ? "ACTIVE" : "LEFT", user: { role: where.userId_classId.userId === 3 ? "STUDENT" : "TEACHER" } }) },
     leaveRequest: {
       findUnique: async ({ where }) => { const row = state.requests.find(r => r.id === where.id); return row ? enrich(row) : null; },
-      findFirst: async ({ where }) => state.requests.find(row => row.studentId === where.studentId && row.classId === where.classId && inRange(row.date, where.date) && where.status.in.includes(row.status)),
+      findFirst: async ({ where }) => state.requests.find(row => row.id !== where.id?.not && row.studentId === where.studentId && row.classId === where.classId && inRange(row.date, where.date) && where.status.in.includes(row.status)),
       findMany: async ({ where }) => state.requests.filter(row => row.classId === where.classId && row.status === where.status && inRange(row.date, where.date)),
       updateMany: async ({ where, data }) => {
         const row = state.requests.find(row => row.id === where.id && row.status === where.status);
         if (!row) return { count: 0 }; Object.assign(row, data, { updatedAt: new Date() }); return { count: 1 };
+      },
+      deleteMany: async ({ where }) => {
+        const index = state.requests.findIndex(row => row.id === where.id && row.studentId === where.studentId && row.status === where.status);
+        if (index < 0) return { count: 0 }; state.requests.splice(index, 1); return { count: 1 };
       },
       create: async ({ data }) => { const row = { id: state.requests.length + 1, status: "PENDING", createdAt: new Date(), updatedAt: new Date(), ...data }; state.requests.push(row); return enrich(row); },
     },
@@ -121,6 +125,42 @@ test("inactive members cannot create or review requests; duplicate dates and mal
   f.state.activeMember = false;
   await assert.rejects(f.service.createLeaveRequest(request), { statusCode: 403 });
   await assert.rejects(f.service.updateLeaveRequestStatus(teacher, 1, "APPROVED"), { statusCode: 403 });
+});
+
+test("students can update their own pending request and keep it pending", async () => {
+  const f = fixture();
+  const result = await f.service.updateStudentLeaveRequest({ id: 3, role: "STUDENT" }, 1, {
+    classId: 9, date: "2026-12-08T00:00:00+07:00", reason: "Tái khám", evidence: "https://example.com/receipt.jpg",
+  });
+  assert.equal(result.date, "2026-12-07T17:00:00.000Z");
+  assert.equal(result.reason, "Tái khám");
+  assert.equal(result.evidence, "https://example.com/receipt.jpg");
+  assert.equal(result.status, "PENDING");
+  assert.equal(f.state.requests.length, 1);
+});
+
+test("students can only update their own pending requests", async () => {
+  const f = fixture();
+  await assert.rejects(f.service.updateStudentLeaveRequest({ id: 4, role: "STUDENT" }, 1, {
+    classId: 9, date: "2026-12-08T00:00:00+07:00", reason: "Tái khám",
+  }), { statusCode: 404 });
+  f.state.requests[0].status = "APPROVED";
+  await assert.rejects(f.service.updateStudentLeaveRequest({ id: 3, role: "STUDENT" }, 1, {
+    classId: 9, date: "2026-12-08T00:00:00+07:00", reason: "Tái khám",
+  }), { statusCode: 409 });
+  assert.equal(f.state.requests.length, 1);
+});
+
+test("students can delete their own pending request but cannot delete another student's or reviewed request", async () => {
+  const f = fixture();
+  await assert.rejects(f.service.deleteStudentLeaveRequest({ id: 4, role: "STUDENT" }, 1), { statusCode: 404 });
+  await f.service.deleteStudentLeaveRequest({ id: 3, role: "STUDENT" }, 1);
+  assert.equal(f.state.requests.length, 0);
+
+  const reviewed = fixture();
+  reviewed.state.requests[0].status = "REJECTED";
+  await assert.rejects(reviewed.service.deleteStudentLeaveRequest({ id: 3, role: "STUDENT" }, 1), { statusCode: 409 });
+  assert.equal(reviewed.state.requests.length, 1);
 });
 
 for (const reason of ["TEACHER_ENDED", "SESSION_EXPIRED"]) {

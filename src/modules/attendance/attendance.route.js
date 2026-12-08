@@ -28,7 +28,7 @@ router.post("/devices/register", authorize(["TEACHER"]), controller.registerTeac
 router.get("/my/devices", authorize(["TEACHER"]), controller.getMyTeacherDevices);
 router.delete("/devices/:deviceId", authorize(["TEACHER", "ADMIN"]), controller.revokeTeacherDevice);
 
-router.get("/classes/:classId/lesson-options", authorize(["TEACHER"]), controller.getTeacherUpcomingLessonOptions);
+router.get("/classes/:classId/lesson-options", authorize(["TEACHER", "STUDENT"]), controller.getTeacherUpcomingLessonOptions);
 router.get("/classes/:classId/sessions", authorize(["TEACHER", "ADMIN"]), controller.getTeacherClassSessions);
 router.get("/classes/:classId/students", authorize(["TEACHER", "ADMIN"]), controller.getTeacherClassStudentStats);
 router.get("/classes/:classId/students/:studentId/records", authorize(["TEACHER", "ADMIN"]), controller.getTeacherStudentRecords);

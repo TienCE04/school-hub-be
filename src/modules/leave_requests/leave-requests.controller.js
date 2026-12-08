@@ -19,8 +19,28 @@ export const createLeaveRequest = async (req, res) => {
       evidence
     });
 
-    await notifyLeaveRequest(request, true);
+    await notifyLeaveRequest(request, "CREATED");
     return res.status(201).json(request);
+  } catch (error) {
+    return res.status(error.statusCode || 500).json({ message: error.message });
+  }
+};
+
+export const updateMyRequest = async (req, res) => {
+  try {
+    const updated = await leaveRequestService.updateStudentLeaveRequest(req.user, req.params.id, req.body);
+    await notifyLeaveRequest(updated, "UPDATED");
+    return res.json(updated);
+  } catch (error) {
+    return res.status(error.statusCode || 500).json({ message: error.message });
+  }
+};
+
+export const deleteMyRequest = async (req, res) => {
+  try {
+    const request = await leaveRequestService.deleteStudentLeaveRequest(req.user, req.params.id);
+    await notifyLeaveRequest(request, "DELETED");
+    return res.json({ id: request.id, deleted: true });
   } catch (error) {
     return res.status(error.statusCode || 500).json({ message: error.message });
   }

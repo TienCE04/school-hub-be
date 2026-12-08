@@ -6,7 +6,7 @@ import { normalizeSessionConfig } from "./attendance.session-config.js";
 import { getSubjectLessonWindows, resolveSessionTiming } from "./attendance.session-timing.js";
 import { assertNoActiveAttendanceSession, lockAttendanceSessionScope } from "./attendance.active-session-guard.js";
 import {
-  addAuditLog, assertClassManager, assertSessionManager, badRequest, conflict, notFound, parseAttendanceDate,
+  addAuditLog, assertClassManager, assertSessionManager, attendanceError, badRequest, conflict, notFound, parseAttendanceDate,
   parseDate, parseOptionalInt, parseRequiredId, toTeacherSessionDto, getTeacherSessionDisplayStatus,
 } from "./attendance.service.shared.js";
 
@@ -236,9 +236,19 @@ export const updateTeacherSession = createTeacherSessionUpdater();
 export const getTeacherUpcomingLessonOptions = async (user, rawClassId, rawSubjectId, allWeeks = false) => {
   const classId = parseRequiredId(rawClassId, "classId");
   const subjectId = parseRequiredId(rawSubjectId, "subjectId");
-  const classRow = await prisma.class.findUnique({ where: { id: classId }, select: { id: true } });
-  if (!classRow) throw notFound("Không tìm thấy lớp học");
-  await assertClassManager(prisma, user, classId);
+  if (user.role === "STUDENT") {
+    const member = await prisma.classMember.findUnique({
+      where: { userId_classId: { userId: user.id, classId } },
+      select: { status: true, user: { select: { role: true } } },
+    });
+    if (!member || member.status !== "ACTIVE" || member.user.role !== "STUDENT") {
+      throw attendanceError(403, "FORBIDDEN", "Bạn không có quyền truy cập lớp này");
+    }
+  } else {
+    const classRow = await prisma.class.findUnique({ where: { id: classId }, select: { id: true } });
+    if (!classRow) throw notFound("Không tìm thấy lớp học");
+    await assertClassManager(prisma, user, classId);
+  }
 
   const subject = await prisma.subject.findUnique({
     where: { id: subjectId },
