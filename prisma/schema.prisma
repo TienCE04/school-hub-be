@@ -26,6 +26,7 @@ model User {
   posts                         Post[]                         @relation("UserPosts")
   profile                       Profile?
   tokens                        RefreshToken[]
+  passwordResetTokens           PasswordResetToken[]
   subjectMembers                SubjectMember[]
   submissions                   Submission[]                   @relation("UserSubmissions")
   leaveRequests                 LeaveRequest[]                 @relation("UserLeaveRequests")
@@ -245,6 +246,20 @@ model RefreshToken {
   expiresAt DateTime
   createdAt DateTime @default(now())
   user      User     @relation(fields: [userId], references: [id])
+}
+
+model PasswordResetToken {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
 }
 
 model DriveFile {
@@ -753,6 +768,7 @@ enum AttendanceSessionChallengeType {
 
 enum AttendanceAuditAction {
   CREATE_SESSION
+  UPDATE_SESSION
   DELETE_SESSION
   START_SESSION
   STOP_SESSION

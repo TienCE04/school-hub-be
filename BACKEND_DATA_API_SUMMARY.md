@@ -26,6 +26,7 @@ Prisma datasource là PostgreSQL. Dưới đây là toàn bộ model trong prism
 | User | name, email unique, studentCode unique nullable, password hash, avatar, role; liên hệ profile, refresh tokens, FCM tokens, lớp/môn, posts/comments/messages, assignments/submissions, leave requests, attendance |
 | Profile | phone, birthDate, story, emailPersonal, nameSchool, nameClass, major, department, title; 1–1 với User |
 | RefreshToken | token unique, userId, expiresAt |
+| PasswordResetToken | tokenHash unique, userId, expiresAt, usedAt; token khôi phục mật khẩu dùng một lần |
 | DeviceToken | FCM token unique, userId |
 | Class | semesterId nullable, name, description, code unique; có members, join requests, posts, subject, files, leave requests và attendance sessions |
 | ClassMember | userId, classId, joinedAt, status; unique userId + classId |
@@ -96,7 +97,7 @@ Các bảng điểm danh đã có API REST đang mount tại /api/attendance.
 - AttendanceReviewDecision: APPROVE, REJECT, MARK_PRESENT, MARK_ABSENT, MARK_EXCUSED.
 - ClassMemberStatus: ACTIVE, LEFT, SUSPENDED; AttendanceParticipantStatus: ACTIVE, REMOVED.
 - AttendanceSessionChallengeType: BLE_TOKEN, FACE_CHALLENGE.
-- AttendanceAuditAction: CREATE_SESSION, DELETE_SESSION, START_SESSION, STOP_SESSION, FINALIZE_SESSION, CREATE_ATTEMPT, CANCEL_ATTEMPT, REVIEW_RECORD, MANUAL_UPDATE_RECORD, PAIR_DEVICE, REVOKE_DEVICE, ENROLL_FACE, SUSPEND_FACE_PROFILE.
+- AttendanceAuditAction: CREATE_SESSION, UPDATE_SESSION, DELETE_SESSION, START_SESSION, STOP_SESSION, FINALIZE_SESSION, CREATE_ATTEMPT, CANCEL_ATTEMPT, REVIEW_RECORD, MANUAL_UPDATE_RECORD, PAIR_DEVICE, REVOKE_DEVICE, ENROLL_FACE, SUSPEND_FACE_PROFILE.
 
 ## 3. REST API catalog
 
@@ -106,6 +107,8 @@ Các bảng điểm danh đã có API REST đang mount tại /api/attendance.
 |---|---|---|
 | POST /login | Public | { email, password }; accessToken, refreshToken, expiresIn và user |
 | POST /refresh | Public | { refreshToken }; token mới được rotate, trả accessToken, refreshToken, expiresIn |
+| POST /forgot-password | Public | { email }; phản hồi chung, giới hạn 5 lần/15 phút/IP; hướng dẫn reset nếu email tồn tại |
+| POST /reset-password | Public | { token, newPassword }; token hết hạn sau 30 phút, dùng một lần; đổi mật khẩu và thu hồi refresh token |
 | POST /register | ADMIN | Tạo user theo register DTO; HTTP 201, không trả password |
 | POST /change-password | Bearer | { oldPassword, newPassword }; kiểm tra mật khẩu cũ |
 | POST /logout | Bearer | { refreshToken }; thu hồi refresh token tương ứng |
@@ -271,6 +274,7 @@ Tất cả route cần Bearer và chạy ensureAttendanceExpiry trước handler
 | GET /classes/:classId/students/:studentId/records | TEACHER/ADMIN | Lịch sử điểm danh của sinh viên trong lớp |
 | POST /classes/:classId/sessions | TEACHER | Tạo phiên; subjectId?, startMode, startsAt?, deviceId, config |
 | GET /sessions/:sessionId | TEACHER/ADMIN | Chi tiết phiên |
+| PATCH /sessions/:sessionId | TEACHER sở hữu phiên/ADMIN | { startMode?, startsAt?, config?, expectedUpdatedAt? }; chỉ phiên chưa bắt đầu, chưa có dữ liệu; cập nhật phiên, đồng bộ lịch và gửi cấu hình mới tới sinh viên |
 | GET /sessions/:sessionId/records | TEACHER/ADMIN | Roster và record; query status?, page?, limit? |
 | PATCH /records/:recordId/review | TEACHER/ADMIN | Quyết định duyệt record và note |
 | PATCH /records/:recordId/manual-check-in | TEACHER/ADMIN | Điểm danh thủ công |

@@ -117,6 +117,7 @@ export const toTeacherSessionDto = (session) => ({
   } : null,
   participantCount: session._count?.participants ?? session.participantCount ?? 0,
   countCheckIn: session.countCheckIn ?? 0,
+  updatedAt: toIso(session.updatedAt),
 });
 
 export const getTeacherSessionDisplayStatus = (session, now = new Date()) => {

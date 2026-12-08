@@ -61,7 +61,7 @@ export const getSubjectLessonWindows = (subject) => {
 export const findSubjectLessonWindow = (subject, instant) =>
   getSubjectLessonWindows(subject).find((window) => instant >= window.startsAt && instant < window.endsAt) || null;
 
-export const resolveSessionTiming = (startMode, rawStartsAt, durationMinutes, subject, now = new Date(), lateConfig = {}) => {
+export const resolveSessionTiming = (startMode, rawStartsAt, durationMinutes, subject, now = new Date(), lateConfig = {}, minimumLeadMinutes = 5) => {
   if (!["MANUAL", "SCHEDULED"].includes(startMode)) {
     throw badRequest("startMode must be MANUAL or SCHEDULED");
   }
@@ -82,8 +82,8 @@ export const resolveSessionTiming = (startMode, rawStartsAt, durationMinutes, su
   }
 
   const startsAt = parseDateTime(rawStartsAt, "startsAt");
-  if (startsAt.getTime() < now.getTime() + 5 * 60_000) {
-    throw badRequest("Thời gian bắt đầu phải cách hiện tại ít nhất 5 phút");
+  if (startsAt.getTime() < now.getTime() + minimumLeadMinutes * 60_000) {
+    throw badRequest(minimumLeadMinutes === 0 ? "Thời gian bắt đầu đã qua" : "Thời gian bắt đầu phải cách hiện tại ít nhất 5 phút");
   }
   const lessonWindow = findSubjectLessonWindow(subject, startsAt);
   if (!lessonWindow) throw badRequest("Thời gian bắt đầu phải thuộc một buổi học của môn học");

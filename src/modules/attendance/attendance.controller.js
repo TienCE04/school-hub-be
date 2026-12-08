@@ -121,6 +121,14 @@ export const createTeacherSession = async (req, res) => {
   }
 };
 
+export const updateTeacherSession = async (req, res) => {
+  try {
+    return res.json(await service.updateTeacherSession(req.user, req.params.sessionId, req.body));
+  } catch (error) {
+    return sendError(res, error);
+  }
+};
+
 export const getTeacherUpcomingLessonOptions = async (req, res) => {
   try {
     const options = await service.getTeacherUpcomingLessonOptions(

@@ -12,6 +12,8 @@ Nếu điện thoại không kết nối được, kiểm tra Windows Firewall c
 
 Sao chép `.env.example` thành `.env` và điền các biến môi trường cần thiết. `HOST=0.0.0.0` và `PORT=3000` là cấu hình mặc định cho truy cập qua Wi-Fi.
 
+Để bật chức năng quên mật khẩu, cấu hình Resend và URL trang đặt lại theo hướng dẫn tại [docs/password-recovery.md](docs/password-recovery.md), rồi áp dụng migration trước khi khởi động backend.
+
 ## Seed demo từ database hiện tại
 
 `seed_demo.js` đọc dữ liệu từ `prisma/seed-data/demo.snapshot.json`. Snapshot được

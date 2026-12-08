@@ -219,6 +219,7 @@ export const getTeacherSessionDetail = async (user, rawSessionId) => {
     startsAt: toIso(session.startsAt),
     expiresAt: toIso(session.expiresAt),
     endedAt: toIso(session.endedAt),
+    updatedAt: toIso(session.updatedAt),
     status: getTeacherSessionDisplayStatus(session),
     device: session.device ? {
       id: session.device.id,
@@ -237,6 +238,8 @@ export const getTeacherSessionDetail = async (user, rawSessionId) => {
       bleMinScanCount: session.config.bleMinScanCount,
       bleScanDurationSeconds: session.config.bleScanDurationSeconds,
       durationMinutes: session.config.durationMinutes,
+      teacherReminderMinutes: session.config.teacherReminderMinutes,
+      maxAttemptSeconds: session.config.maxAttemptSeconds,
     } : null,
     participantCount: session._count.participants,
     summary,

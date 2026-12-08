@@ -64,7 +64,7 @@ export const notifyAttendanceSessionConfigChanged = async (sessionId) => {
         config: true,
       },
     });
-    if (!session || session.status !== "SCHEDULED" || !session.config) return false;
+    if (!session || !["DRAFT", "SCHEDULED"].includes(session.status) || !session.config) return false;
 
     const members = await prisma.classMember.findMany({
       where: { classId: session.classId, status: "ACTIVE" },

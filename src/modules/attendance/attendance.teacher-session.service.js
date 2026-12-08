@@ -1,7 +1,8 @@
 import { attendanceScheduleEvents } from "./attendance.scheduler-events.js";
 import crypto from "node:crypto";
 import prisma from "../../config/prisma.js";
-import { invalidateReminderSchedule } from "./attendance.realtime.js";
+import { invalidateReminderSchedule, notifyAttendanceSessionConfigChanged } from "./attendance.realtime.js";
+import { normalizeSessionConfig } from "./attendance.session-config.js";
 import { getSubjectLessonWindows, resolveSessionTiming } from "./attendance.session-timing.js";
 import { assertNoActiveAttendanceSession, lockAttendanceSessionScope } from "./attendance.active-session-guard.js";
 import {
@@ -156,6 +157,81 @@ export const createTeacherSession = async (user, rawClassId, body = {}) => {
   attendanceScheduleEvents.emit("changed");
   return toTeacherSessionDto(created);
 };
+
+export const createTeacherSessionUpdater = ({
+  database = prisma, invalidate = invalidateReminderSchedule,
+  notifyConfig = notifyAttendanceSessionConfigChanged, scheduleEvents = attendanceScheduleEvents,
+  clock = () => new Date(),
+} = {}) => async (user, rawSessionId, body = {}) => {
+  const sessionId = parseRequiredId(rawSessionId, "sessionId");
+  if (!body || typeof body !== "object" || Array.isArray(body) || !Object.keys(body).length) {
+    throw badRequest("Vui lòng nhập thông tin phiên cần sửa");
+  }
+  const allowed = new Set(["startMode", "startsAt", "config", "expectedUpdatedAt"]);
+  if (Object.keys(body).some(key => !allowed.has(key))) throw badRequest("Thông tin sửa phiên không hợp lệ");
+  if (!["startMode", "startsAt", "config"].some(key => Object.hasOwn(body, key))) throw badRequest("Không có thông tin cần cập nhật");
+
+  const updated = await database.$transaction(async tx => {
+    const initial = await tx.attendanceSession.findUnique({ where: { id: sessionId }, select: { id: true, classId: true, teacherId: true } });
+    if (!initial) throw notFound("Không tìm thấy phiên điểm danh");
+    await assertSessionManager(tx, user, initial);
+    await lockAttendanceSessionScope(tx, initial.classId, initial.teacherId);
+    const session = await tx.attendanceSession.findUnique({
+      where: { id: sessionId },
+      include: { config: true, _count: { select: { participants: true, records: true } } },
+    });
+    if (!session) throw notFound("Không tìm thấy phiên điểm danh");
+    await assertSessionManager(tx, user, session);
+    await assertClassManager(tx, user, session.classId);
+    const now = clock();
+    if (!["DRAFT", "SCHEDULED"].includes(session.status) || session.expiresAt <= now ||
+        (session.status === "SCHEDULED" && session.startsAt <= now) ||
+        session._count.participants > 0 || session._count.records > 0) {
+      throw conflict("SESSION_NOT_EDITABLE", "Chỉ có thể sửa phiên chưa bắt đầu và chưa có dữ liệu điểm danh");
+    }
+    if (body.expectedUpdatedAt !== undefined &&
+        (typeof body.expectedUpdatedAt !== "string" || new Date(body.expectedUpdatedAt).getTime() !== session.updatedAt.getTime())) {
+      throw conflict("SESSION_ALREADY_UPDATED", "Phiên đã thay đổi. Hãy mở lại thông tin mới nhất trước khi lưu");
+    }
+    const config = normalizeSessionConfig(body.config, session.config || {});
+    const startMode = body.startMode === undefined ? (session.status === "SCHEDULED" ? "SCHEDULED" : "MANUAL") : body.startMode;
+    const rawStartsAt = Object.hasOwn(body, "startsAt") ? body.startsAt : session.startsAt;
+    const subject = await tx.subject.findUnique({
+      where: { id: session.subjectId ?? -1 },
+      select: { id: true, classId: true, startDate: true, startTime: true, endTime: true, weekRanges: true,
+        semester: { select: { startDate: true, endDate: true, weekRanges: true } } },
+    });
+    if (!subject || subject.classId !== session.classId) throw badRequest("Không tìm thấy lịch học của môn học");
+    const unchangedScheduledStart = session.status === "SCHEDULED" && startMode === "SCHEDULED" &&
+      new Date(rawStartsAt).getTime() === session.startsAt?.getTime();
+    const { startsAt, expiresAt } = resolveSessionTiming(startMode, rawStartsAt, config.durationMinutes, subject, now, config, unchangedScheduledStart ? 0 : 5);
+    const reminderAt = startsAt || getSubjectLessonWindows(subject).find(window => window.startsAt > now)?.startsAt || null;
+    const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" }).format(startsAt || now);
+    const saved = await tx.attendanceSession.update({
+      where: { id: sessionId },
+      data: {
+        status: startMode === "SCHEDULED" ? "SCHEDULED" : "DRAFT",
+        startsAt, expiresAt, reminderAt, attendanceDate: parseAttendanceDate(date),
+        reminderClaimedAt: null, reminderSentAt: null,
+        config: { upsert: { create: { ...config, allowOfflineAttempt: false }, update: config } },
+      },
+      include: { class: { select: { id: true, name: true, code: true } },
+        subject: { select: { id: true, title: true, subjectCode: true } }, device: true,
+        config: true, _count: { select: { participants: true } } },
+    });
+    await addAuditLog(tx, {
+      actorId: user.id, sessionId, action: "UPDATE_SESSION", entityType: "AttendanceSession", entityId: sessionId,
+      metadata: { previousStatus: session.status, startsAt: saved.startsAt?.toISOString() || null, changedFields: Object.keys(body).filter(key => key !== "expectedUpdatedAt") },
+    });
+    return saved;
+  });
+  invalidate(updated.classId, updated.teacherId);
+  scheduleEvents.emit("changed");
+  await notifyConfig(updated.id);
+  return toTeacherSessionDto(updated);
+};
+
+export const updateTeacherSession = createTeacherSessionUpdater();
 
 export const getTeacherUpcomingLessonOptions = async (user, rawClassId, rawSubjectId, allWeeks = false) => {
   const classId = parseRequiredId(rawClassId, "classId");

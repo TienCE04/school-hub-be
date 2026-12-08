@@ -70,7 +70,7 @@ export async function getMySessionConfigs(user) {
   const sessions = await prisma.attendanceSession.findMany({
     where: {
       ...visibility,
-      status: { in: ["SCHEDULED", "ACTIVE"] },
+      status: { in: ["DRAFT", "SCHEDULED", "ACTIVE"] },
       expiresAt: { gt: now },
     },
     select: {
