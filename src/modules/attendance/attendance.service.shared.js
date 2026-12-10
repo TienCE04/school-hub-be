@@ -1,17 +1,21 @@
 import crypto from "node:crypto";
+import { getCachedAttendanceRemoteConfig } from "./attendance.remote-config.js";
 
 export const SESSION_STATUSES = ["DRAFT", "SCHEDULED", "ACTIVE", "ENDED", "CANCELLED"];
 export const BLE_TOKEN_TTL_SECONDS = 90;
 export const BLE_TOKEN_ROTATE_SECONDS = 60;
+export const VIETNAM_TIME_ZONE = "Asia/Ho_Chi_Minh";
+
+const vietnamDateFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: VIETNAM_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+export const formatVietnamDate = (value) => vietnamDateFormatter.format(value);
 
 export const toIso = (value) => (value ? new Date(value).toISOString() : null);
-
-export const badRequest = (message) => {
-  const error = new Error(message);
-  error.statusCode = 400;
-  error.code = "VALIDATION_ERROR";
-  return error;
-};
 
 export const attendanceError = (statusCode, code, message) => {
   const error = new Error(message);
@@ -20,6 +24,7 @@ export const attendanceError = (statusCode, code, message) => {
   return error;
 };
 
+export const badRequest = (message) => attendanceError(400, "VALIDATION_ERROR", message);
 export const conflict = (code, message) => attendanceError(409, code, message);
 export const notFound = (message) => attendanceError(404, "NOT_FOUND", message);
 
@@ -29,7 +34,8 @@ export const parseRequiredId = (value, fieldName) => {
   return parsed;
 };
 
-export const parseDateTime = (value, fieldName) => {
+export const parseDateTime = (value, fieldName, { optional = false } = {}) => {
+  if ((value === undefined || value === null || value === "") && optional) return null;
   if (!value) throw badRequest(`${fieldName} is required`);
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) throw badRequest(`Invalid ${fieldName}`);
@@ -68,8 +74,14 @@ export const assertSessionManager = async (db, user, session) => {
 
 export const createBleToken = () => crypto.randomBytes(32).toString("base64url");
 
+export const getBleTokenTtlSeconds = () =>
+  getCachedAttendanceRemoteConfig().bleTokenTtlSeconds ?? BLE_TOKEN_TTL_SECONDS;
+
+export const getBleTokenRotateSeconds = () =>
+  getCachedAttendanceRemoteConfig().bleTokenRotateSeconds ?? BLE_TOKEN_ROTATE_SECONDS;
+
 export const getBleTokenExpiry = (now, sessionExpiry) =>
-  new Date(Math.min(now.getTime() + BLE_TOKEN_TTL_SECONDS * 1000, sessionExpiry.getTime()));
+  new Date(Math.min(now.getTime() + getBleTokenTtlSeconds() * 1000, sessionExpiry.getTime()));
 
 export const addAuditLog = (db, { actorId, sessionId = null, action, entityType, entityId, metadata = {} }) =>
   db.attendanceAuditLog.create({
@@ -87,6 +99,24 @@ export const toDeviceDto = (device) => ({
   pairedAt: toIso(device.pairedAt),
   lastSeenAt: toIso(device.lastSeenAt),
   createdAt: toIso(device.createdAt),
+});
+
+export const toSessionConfigSnapshot = (config) => ({
+  requireBle: config.requireBle,
+  requireFace: config.requireFace,
+  faceLivenessRequired: config.faceLivenessRequired,
+  allowLate: config.allowLate,
+  allowManualReview: config.allowManualReview,
+  allowOfflineAttempt: config.allowOfflineAttempt,
+  lateAfterMinutes: config.lateAfterMinutes,
+  maxAttemptSeconds: config.maxAttemptSeconds,
+  bleRssiThreshold: config.bleRssiThreshold,
+  bleMinScanCount: config.bleMinScanCount,
+  bleScanDurationSeconds: config.bleScanDurationSeconds,
+  durationMinutes: config.durationMinutes,
+  teacherReminderMinutes: config.teacherReminderMinutes,
+  faceSimilarityThreshold: config.faceSimilarityThreshold,
+  faceLivenessChallengeSeconds: config.faceLivenessChallengeSeconds,
 });
 
 export const toTeacherSessionDto = (session) => ({

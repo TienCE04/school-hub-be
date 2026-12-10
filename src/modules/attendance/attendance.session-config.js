@@ -1,12 +1,22 @@
 import { badRequest } from "./attendance.service.shared.js";
 
-export const normalizeSessionConfig = (input = {}, current = {}) => {
+export const normalizeSessionConfig = (input = {}, current = {}, remoteDefaults = {}) => {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw badRequest("config must be an object");
   const defaults = {
-    requireBle: true, requireFace: true, faceLivenessRequired: true,
-    allowLate: true, allowManualReview: true, lateAfterMinutes: 5,
-    bleMinScanCount: 3, bleScanDurationSeconds: 8, maxAttemptSeconds: 90, durationMinutes: 15,
+    requireBle: true,
+    requireFace: true,
+    faceLivenessRequired: (remoteDefaults.faceLivenessEnabled ?? true) && (remoteDefaults.faceChallengeEnabled ?? true),
+    allowLate: true,
+    allowManualReview: true,
+    lateAfterMinutes: 5,
+    bleMinScanCount: remoteDefaults.bleMinScanCount ?? 3,
+    bleScanDurationSeconds: remoteDefaults.bleScanDurationSeconds ?? 8,
+    maxAttemptSeconds: remoteDefaults.maxAttemptSeconds ?? 90,
+    durationMinutes: 15,
     teacherReminderMinutes: 10,
+    bleRssiThreshold: remoteDefaults.bleRssiThreshold ?? null,
+    faceSimilarityThreshold: remoteDefaults.faceSimilarityThreshold ?? null,
+    faceLivenessChallengeSeconds: remoteDefaults.faceChallengeTtlSeconds ?? 60,
   };
   const result = {};
   for (const key of ["requireBle", "requireFace", "faceLivenessRequired", "allowLate", "allowManualReview"]) {
@@ -14,13 +24,45 @@ export const normalizeSessionConfig = (input = {}, current = {}) => {
     if (typeof value !== "boolean") throw badRequest(`${key} must be a boolean`);
     result[key] = value;
   }
-  const ranges = { lateAfterMinutes: [0, 240], bleMinScanCount: [1, 20], bleScanDurationSeconds: [1, 60], maxAttemptSeconds: [10, 180] };
+  const ranges = {
+    lateAfterMinutes: [0, 240],
+    bleMinScanCount: [1, 20],
+    bleScanDurationSeconds: [1, 60],
+    maxAttemptSeconds: [10, 180],
+    faceLivenessChallengeSeconds: [15, 180],
+  };
   for (const [key, [min, max]] of Object.entries(ranges)) {
     const raw = input[key] !== undefined ? input[key] : current[key] ?? defaults[key];
     if (raw === null || typeof raw === "boolean" || raw === "") throw badRequest(`Invalid ${key}`);
     const value = Number(raw);
     if (!Number.isInteger(value) || value < min || value > max) throw badRequest(`${key} must be an integer from ${min} to ${max}`);
     result[key] = value;
+  }
+  const rawRssi = input.bleRssiThreshold !== undefined
+    ? input.bleRssiThreshold
+    : current.bleRssiThreshold ?? defaults.bleRssiThreshold;
+  if (rawRssi !== null && rawRssi !== undefined && rawRssi !== "") {
+    if (typeof rawRssi === "boolean") throw badRequest("Invalid bleRssiThreshold");
+    const rssi = Number(rawRssi);
+    if (!Number.isInteger(rssi) || rssi < -127 || rssi > 0) {
+      throw badRequest("bleRssiThreshold must be an integer from -127 to 0");
+    }
+    result.bleRssiThreshold = rssi;
+  } else {
+    result.bleRssiThreshold = null;
+  }
+  const rawSimilarity = input.faceSimilarityThreshold !== undefined
+    ? input.faceSimilarityThreshold
+    : current.faceSimilarityThreshold ?? defaults.faceSimilarityThreshold;
+  if (rawSimilarity !== null && rawSimilarity !== undefined && rawSimilarity !== "") {
+    if (typeof rawSimilarity === "boolean") throw badRequest("Invalid faceSimilarityThreshold");
+    const similarity = Number(rawSimilarity);
+    if (!Number.isFinite(similarity) || similarity < 0 || similarity > 1) {
+      throw badRequest("faceSimilarityThreshold must be a number from 0 to 1");
+    }
+    result.faceSimilarityThreshold = similarity;
+  } else {
+    result.faceSimilarityThreshold = null;
   }
   const rawDuration = input.durationMinutes === undefined ? current.durationMinutes ?? defaults.durationMinutes : input.durationMinutes;
   if (rawDuration === null || typeof rawDuration === "boolean" || rawDuration === "") throw badRequest("Invalid durationMinutes");

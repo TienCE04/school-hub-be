@@ -5,6 +5,7 @@ import prisma from './config/prisma.js';
 
 import { initSocket } from './realtime/gateway/index.js';
 import { initFirebase } from './config/firebase.js';
+import { warmAttendanceRemoteConfig } from './modules/attendance/attendance.remote-config.js';
 import { attendanceScheduler } from './modules/attendance/attendance.scheduler.js';
 import {
   purgeExpiredAttendanceFaceEvidence,
@@ -28,6 +29,7 @@ async function startServer() {
 
     // Initialize Firebase Admin
     initFirebase();
+    warmAttendanceRemoteConfig();
 
     // One adaptive deadline timer plus one 60-second recovery watchdog.
     attendanceScheduler.start();

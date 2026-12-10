@@ -3,11 +3,13 @@ import crypto from "node:crypto";
 import prisma from "../../config/prisma.js";
 import { invalidateReminderSchedule, notifyAttendanceSessionConfigChanged } from "./attendance.realtime.js";
 import { normalizeSessionConfig } from "./attendance.session-config.js";
+import { getAttendanceRemoteConfig } from "./attendance.remote-config.js";
 import { getSubjectLessonWindows, resolveSessionTiming } from "./attendance.session-timing.js";
 import { assertNoActiveAttendanceSession, lockAttendanceSessionScope } from "./attendance.active-session-guard.js";
 import {
-  addAuditLog, assertClassManager, assertSessionManager, attendanceError, badRequest, conflict, notFound, parseAttendanceDate,
-  parseDate, parseOptionalInt, parseRequiredId, toTeacherSessionDto, getTeacherSessionDisplayStatus,
+  addAuditLog, assertClassManager, assertSessionManager, attendanceError, badRequest, conflict,
+  formatVietnamDate, getTeacherSessionDisplayStatus, notFound, parseAttendanceDate,
+  parseDate, parseOptionalInt, parseRequiredId, toTeacherSessionDto,
 } from "./attendance.service.shared.js";
 
 export const createTeacherSession = async (user, rawClassId, body = {}) => {
@@ -19,83 +21,40 @@ export const createTeacherSession = async (user, rawClassId, body = {}) => {
     throw badRequest("startMode must be MANUAL or SCHEDULED");
   }
 
-  if (body.config !== undefined && (!body.config || typeof body.config !== "object" || Array.isArray(body.config))) {
-    throw badRequest("config must be an object");
-  }
-  const config = body.config || {};
-  const optionalBoolean = (key, defaultValue) => {
-    if (config[key] === undefined) return defaultValue;
-    if (typeof config[key] !== "boolean") throw badRequest(`${key} must be a boolean`);
-    return config[key];
-  };
-  const requireBle = optionalBoolean("requireBle", true);
-  const requireFace = optionalBoolean("requireFace", true);
-  const faceLivenessRequired = optionalBoolean("faceLivenessRequired", true);
-  const allowLate = optionalBoolean("allowLate", true);
-  const allowManualReview = optionalBoolean("allowManualReview", true);
-  const notifyTeacherBefore = optionalBoolean("notifyTeacherBefore", true);
-  const teacherReminderMinutes = config.teacherReminderMinutes === undefined
-    ? 10
-    : Number(config.teacherReminderMinutes);
-  const lateAfterMinutes = config.lateAfterMinutes === undefined ? 5 : Number(config.lateAfterMinutes);
-  const bleMinScanCount = config.bleMinScanCount === undefined ? 3 : Number(config.bleMinScanCount);
-  const bleScanDurationSeconds = config.bleScanDurationSeconds === undefined
-    ? 8
-    : Number(config.bleScanDurationSeconds);
-  const maxAttemptSeconds = config.maxAttemptSeconds === undefined ? 90 : Number(config.maxAttemptSeconds);
-  const durationMinutes = config.durationMinutes === undefined ? 15 : Number(config.durationMinutes);
-
-  if (!Number.isInteger(lateAfterMinutes) || lateAfterMinutes < 0 || lateAfterMinutes > 240) {
-    throw badRequest("lateAfterMinutes must be an integer from 0 to 240");
-  }
-  if (!Number.isInteger(bleMinScanCount) || bleMinScanCount < 1 || bleMinScanCount > 20) {
-    throw badRequest("bleMinScanCount must be an integer from 1 to 20");
-  }
-  if (!Number.isInteger(bleScanDurationSeconds) || bleScanDurationSeconds < 1 || bleScanDurationSeconds > 60) {
-    throw badRequest("bleScanDurationSeconds must be an integer from 1 to 60");
-  }
-  if (!Number.isInteger(maxAttemptSeconds) || maxAttemptSeconds < 10 || maxAttemptSeconds > 180) {
-    throw badRequest("maxAttemptSeconds must be an integer from 10 to 180");
-  }
-  if (![15, 20].includes(durationMinutes)) {
-    throw badRequest("durationMinutes must be 15 or 20");
-  }
-  if (notifyTeacherBefore && ![5, 10, 15, 20].includes(teacherReminderMinutes)) {
-    throw badRequest("teacherReminderMinutes must be 5, 10, 15, or 20");
-  }
+  const remoteConfig = await getAttendanceRemoteConfig();
+  const config = normalizeSessionConfig(body.config === undefined ? {} : body.config, {}, remoteConfig);
 
   const classRow = await prisma.class.findUnique({ where: { id: classId }, select: { id: true } });
   if (!classRow) throw notFound("Không tìm thấy lớp học");
   await assertClassManager(prisma, user, classId);
 
-  const subject = await prisma.subject.findUnique({
-    where: requestedSubjectId === undefined ? { classId } : { id: requestedSubjectId },
-    select: {
-      id: true,
-      classId: true,
-      startDate: true,
-      startTime: true,
-      endTime: true,
-      weekRanges: true,
-      semester: { select: { startDate: true, endDate: true, weekRanges: true } },
-    },
-  });
+  const [subject, device] = await Promise.all([
+    prisma.subject.findUnique({
+      where: requestedSubjectId === undefined ? { classId } : { id: requestedSubjectId },
+      select: {
+        id: true,
+        classId: true,
+        startDate: true,
+        startTime: true,
+        endTime: true,
+        weekRanges: true,
+        semester: { select: { startDate: true, endDate: true, weekRanges: true } },
+      },
+    }),
+    prisma.attendanceDevice.findUnique({ where: { id: deviceId } }),
+  ]);
   if (!subject || subject.classId !== classId) {
     throw badRequest("subjectId must belong to the selected class and have a scheduled class time");
   }
   const subjectId = subject.id;
+  const now = new Date();
   const { startsAt, expiresAt } = resolveSessionTiming(
-    startMode, body.startsAt, durationMinutes, subject, new Date(), { allowLate, lateAfterMinutes },
+    startMode, body.startsAt, config.durationMinutes, subject, now, config,
   );
   const reminderAt = startsAt || getSubjectLessonWindows(subject)
-    .find((window) => window.startsAt > new Date())?.startsAt || null;
-  const dateSource = startsAt || new Date();
-  const localDate = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit",
-  }).format(dateSource);
-  const attendanceDate = parseAttendanceDate(localDate);
+    .find((window) => window.startsAt > now)?.startsAt || null;
+  const attendanceDate = parseAttendanceDate(formatVietnamDate(startsAt || now));
 
-  const device = await prisma.attendanceDevice.findUnique({ where: { id: deviceId } });
   if (!device || device.ownerId !== user.id || device.status !== "ACTIVE") {
     throw badRequest("deviceId must identify an active device registered to this teacher");
   }
@@ -119,19 +78,9 @@ export const createTeacherSession = async (user, rawClassId, body = {}) => {
         status: startMode === "SCHEDULED" ? "SCHEDULED" : "DRAFT",
         config: {
           create: {
-            requireBle,
-            requireFace,
-            faceLivenessRequired,
-            allowLate,
-            allowManualReview,
+            ...config,
             // Offline check-in is deferred for this implementation phase.
             allowOfflineAttempt: false,
-            lateAfterMinutes,
-            maxAttemptSeconds,
-            bleMinScanCount,
-            bleScanDurationSeconds,
-            durationMinutes,
-            teacherReminderMinutes: notifyTeacherBefore ? teacherReminderMinutes : null,
           },
         },
       },
@@ -206,7 +155,7 @@ export const createTeacherSessionUpdater = ({
       new Date(rawStartsAt).getTime() === session.startsAt?.getTime();
     const { startsAt, expiresAt } = resolveSessionTiming(startMode, rawStartsAt, config.durationMinutes, subject, now, config, unchangedScheduledStart ? 0 : 5);
     const reminderAt = startsAt || getSubjectLessonWindows(subject).find(window => window.startsAt > now)?.startsAt || null;
-    const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" }).format(startsAt || now);
+    const date = formatVietnamDate(startsAt || now);
     const saved = await tx.attendanceSession.update({
       where: { id: sessionId },
       data: {

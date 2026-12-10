@@ -6,9 +6,11 @@ import { hashToken } from "../../shared/utils/hash.js";
 import { findSubjectLessonWindow } from "./attendance.session-timing.js";
 import { getAttendanceWindow } from "./attendance.checkin-window.js";
 import { assertNoActiveAttendanceSession, lockAttendanceSessionScope } from "./attendance.active-session-guard.js";
+import { getAttendanceRemoteConfig } from "./attendance.remote-config.js";
 import {
-  addAuditLog, assertSessionManager, BLE_TOKEN_ROTATE_SECONDS, conflict, createBleToken,
-  getBleTokenExpiry, notFound, parseAttendanceDate, parseRequiredId, toIso,
+  addAuditLog, assertSessionManager, conflict, createBleToken,
+  formatVietnamDate, getBleTokenExpiry, getBleTokenRotateSeconds, notFound, parseAttendanceDate,
+  parseRequiredId, toIso,
 } from "./attendance.service.shared.js";
 
 const issueBleToken = async (tx, session, now) => {
@@ -119,12 +121,9 @@ export const startTeacherSession = async (user, rawSessionId) => {
         status: "ACTIVE",
         startsAt: now,
         expiresAt,
-        attendanceDate: parseAttendanceDate(new Intl.DateTimeFormat("en-CA", {
-          timeZone: "Asia/Ho_Chi_Minh",
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit",
-        }).format(session.status === "DRAFT" && session.startsAt ? session.startsAt : now)),
+        attendanceDate: parseAttendanceDate(
+          formatVietnamDate(session.status === "DRAFT" && session.startsAt ? session.startsAt : now),
+        ),
       },
     });
     if (claimed.count !== 1) {
@@ -209,7 +208,7 @@ export const startTeacherSession = async (user, rawSessionId) => {
       sessionCode: result.sessionCode,
       token: result.bleToken.token,
       expiresAt: toIso(result.bleToken.expiresAt),
-      rotateEverySeconds: BLE_TOKEN_ROTATE_SECONDS,
+      rotateEverySeconds: getBleTokenRotateSeconds(),
     },
     sessionExpiresAt: toIso(result.expiresAt),
   };
@@ -217,6 +216,7 @@ export const startTeacherSession = async (user, rawSessionId) => {
 
 export const rotateTeacherSessionBleToken = async (user, rawSessionId) => {
   const sessionId = parseRequiredId(rawSessionId, "sessionId");
+  await getAttendanceRemoteConfig();
   const now = new Date();
   const result = await prisma.$transaction(async (tx) => {
     const session = await tx.attendanceSession.findUnique({ where: { id: sessionId } });
@@ -235,7 +235,7 @@ export const rotateTeacherSessionBleToken = async (user, rawSessionId) => {
       sessionCode: result.sessionCode,
       token: result.bleToken.token,
       expiresAt: toIso(result.bleToken.expiresAt),
-      rotateEverySeconds: BLE_TOKEN_ROTATE_SECONDS,
+      rotateEverySeconds: getBleTokenRotateSeconds(),
     },
   };
 };
@@ -301,7 +301,7 @@ export const finalizeAttendanceSession = async (tx, session, actorId, reason) =>
     where: { sessionId: session.id, type: "BLE_TOKEN", consumedAt: null },
     data: { consumedAt: now },
   });
-  return { finalized: true, absentCount };
+  return { finalized: true, absentCount, endedAt: now };
 };
 
 export const endTeacherSession = async (user, rawSessionId) => {
@@ -319,6 +319,13 @@ export const endTeacherSession = async (user, rawSessionId) => {
     }
 
     const finalized = await finalizeAttendanceSession(tx, session, user.id, "TEACHER_ENDED");
+    if (finalized.finalized) {
+      return {
+        status: "ENDED",
+        absentCount: finalized.absentCount,
+        endedAt: toIso(finalized.endedAt),
+      };
+    }
     const updated = await tx.attendanceSession.findUnique({ where: { id: sessionId } });
     return {
       status: updated.status,

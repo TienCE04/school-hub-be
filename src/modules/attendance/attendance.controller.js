@@ -14,310 +14,144 @@ const sendError = (res, error) => {
   return res.status(statusCode).json({ error: { code, message }, message });
 };
 
-export const getMySessions = async (req, res) => {
+const handle = (fn, statusCode = 200) => async (req, res) => {
   try {
-    const sessions = await service.getMyAttendanceSessions(req.user.id, req.query);
-    return res.status(200).json(sessions);
+    const result = await fn(req, res);
+    const code = typeof statusCode === "function" ? statusCode(result) : statusCode;
+    return res.status(code).json(result);
   } catch (error) {
     return sendError(res, error);
   }
 };
 
-export const getReminderSchedule = async (req, res) => {
-  try {
-    return res.json(await service.getReminderSchedule(req.user));
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
+const idempotentStatus = (result) => (result.idempotent ? 200 : 201);
 
-export const getClassReminderSchedule = async (req, res) => {
-  try {
-    return res.json(await service.getClassReminderSchedule(req.user));
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
+export const getMySessions = handle((req) => service.getMyAttendanceSessions(req.user.id, req.query));
+export const getReminderSchedule = handle((req) => service.getReminderSchedule(req.user));
+export const getClassReminderSchedule = handle((req) => service.getClassReminderSchedule(req.user));
+export const getMySessionConfigs = handle((req) => service.getMySessionConfigs(req.user));
+export const getMyFaceProfile = handle((req) => service.getMyFaceProfile(req.user.id));
 
-export const getMySessionConfigs = async (req, res) => {
-  try {
-    return res.json(await service.getMySessionConfigs(req.user));
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
+export const createStudentRelayBeacon = handle(
+  (req) => relayService.createStudentRelayBeacon(req.user.id, req.params.sessionId),
+  201,
+);
+export const revokeStudentRelayBeacons = handle(
+  (req) => relayService.revokeStudentRelayBeacons(req.user.id, req.params.sessionId),
+);
 
-export const createStudentRelayBeacon = async (req, res) => {
-  try {
-    return res.status(201).json(await relayService.createStudentRelayBeacon(req.user.id, req.params.sessionId));
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
+export const registerTeacherDevice = handle(
+  (req) => service.registerTeacherDevice(req.user, req.body),
+  idempotentStatus,
+);
+export const getMyTeacherDevices = handle((req) => service.getMyTeacherDevices(req.user.id));
+export const revokeTeacherDevice = handle((req) => service.revokeTeacherDevice(req.user, req.params.deviceId));
 
-export const revokeStudentRelayBeacons = async (req, res) => {
-  try {
-    return res.json(await relayService.revokeStudentRelayBeacons(req.user.id, req.params.sessionId));
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
+export const getTeacherClassSessions = handle(
+  (req) => service.getTeacherClassSessions(req.user, req.params.classId, req.query),
+);
 
-export const getMyFaceProfile = async (req, res) => {
-  try {
-    const profile = await service.getMyFaceProfile(req.user.id);
-    return res.status(200).json(profile);
-  } catch (error) {
-    return sendError(res, error);
+export const createTeacherSession = handle(async (req) => {
+  const session = await service.createTeacherSession(req.user, req.params.classId, req.body);
+  if (session.status === "SCHEDULED") {
+    invalidateReminderSchedule(session.classId, req.user.id);
+    await service.notifyAttendanceSessionConfigChanged(session.sessionId);
   }
-};
+  return session;
+}, 201);
 
-export const registerTeacherDevice = async (req, res) => {
-  try {
-    const device = await service.registerTeacherDevice(req.user, req.body);
-    return res.status(device.idempotent ? 200 : 201).json(device);
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
+export const updateTeacherSession = handle(
+  (req) => service.updateTeacherSession(req.user, req.params.sessionId, req.body),
+);
 
-export const getMyTeacherDevices = async (req, res) => {
-  try {
-    const devices = await service.getMyTeacherDevices(req.user.id);
-    return res.status(200).json(devices);
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
+export const getTeacherUpcomingLessonOptions = handle((req) => service.getTeacherUpcomingLessonOptions(
+  req.user,
+  req.params.classId,
+  req.query.subjectId,
+  req.query.allWeeks === "true",
+));
 
-export const revokeTeacherDevice = async (req, res) => {
-  try {
-    const result = await service.revokeTeacherDevice(req.user, req.params.deviceId);
-    return res.status(200).json(result);
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
+export const startTeacherSession = handle(async (req) => {
+  const result = await service.startTeacherSession(req.user, req.params.sessionId);
+  await notifyAttendanceRecordsChanged({ sessionId: req.params.sessionId });
+  return result;
+});
 
-export const getTeacherClassSessions = async (req, res) => {
-  try {
-    const sessions = await service.getTeacherClassSessions(req.user, req.params.classId, req.query);
-    return res.status(200).json(sessions);
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
+export const rotateTeacherSessionBleToken = handle(
+  (req) => service.rotateTeacherSessionBleToken(req.user, req.params.sessionId),
+);
 
-export const createTeacherSession = async (req, res) => {
-  try {
-    const session = await service.createTeacherSession(req.user, req.params.classId, req.body);
-    if (session.status === "SCHEDULED") {
-      invalidateReminderSchedule(session.classId, req.user.id);
-      await service.notifyAttendanceSessionConfigChanged(session.sessionId);
-    }
-    return res.status(201).json(session);
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
+export const endTeacherSession = handle(async (req) => {
+  const result = await service.endTeacherSession(req.user, req.params.sessionId);
+  await notifyAttendanceRecordsChanged({ sessionId: req.params.sessionId });
+  return result;
+});
 
-export const updateTeacherSession = async (req, res) => {
-  try {
-    return res.json(await service.updateTeacherSession(req.user, req.params.sessionId, req.body));
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
+export const deleteTeacherSession = handle((req) => service.deleteTeacherSession(req.user, req.params.sessionId));
 
-export const getTeacherUpcomingLessonOptions = async (req, res) => {
-  try {
-    const options = await service.getTeacherUpcomingLessonOptions(
-      req.user,
-      req.params.classId,
-      req.query.subjectId,
-      req.query.allWeeks === "true",
-    );
-    return res.status(200).json(options);
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
+export const getMySessionDetail = handle(
+  (req) => checkinService.getStudentSessionDetail(req.user.id, req.params.sessionId),
+);
+export const recordFaceConsent = handle(
+  (req) => checkinService.recordFaceConsent(req.user.id, req.body),
+  idempotentStatus,
+);
+export const enrollFaceProfile = handle(
+  (req) => checkinService.enrollFaceProfile(req.user.id, req.body),
+  idempotentStatus,
+);
+export const revokeFaceConsent = handle((req) => checkinService.revokeFaceConsent(req.user.id));
 
-export const startTeacherSession = async (req, res) => {
-  try {
-    const result = await service.startTeacherSession(req.user, req.params.sessionId);
-    await notifyAttendanceRecordsChanged({ sessionId: req.params.sessionId });
-    return res.status(200).json(result);
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
+export const createStudentAttendanceAttempt = handle(async (req) => {
+  const result = await checkinService.createStudentAttendanceAttempt(req.user.id, req.params.sessionId, req.body);
+  await notifyAttendanceRecordsChanged({ sessionId: req.params.sessionId });
+  return result;
+}, idempotentStatus);
 
-export const rotateTeacherSessionBleToken = async (req, res) => {
-  try {
-    const result = await service.rotateTeacherSessionBleToken(req.user, req.params.sessionId);
-    return res.status(200).json(result);
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
+export const cancelStudentAttendanceAttempt = handle(async (req) => {
+  const result = await checkinService.cancelStudentAttendanceAttempt(req.user.id, req.params.attemptId);
+  await notifyAttendanceRecordsChanged({ attemptId: req.params.attemptId });
+  return result;
+});
 
-export const endTeacherSession = async (req, res) => {
-  try {
-    const result = await service.endTeacherSession(req.user, req.params.sessionId);
-    await notifyAttendanceRecordsChanged({ sessionId: req.params.sessionId });
-    return res.status(200).json(result);
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
+export const submitBleEvidence = handle(async (req) => {
+  const result = await checkinService.submitBleEvidence(req.user.id, req.params.attemptId, req.body);
+  await notifyAttendanceRecordsChanged({ attemptId: req.params.attemptId });
+  return result;
+});
 
-export const deleteTeacherSession = async (req, res) => {
-  try {
-    const result = await service.deleteTeacherSession(req.user, req.params.sessionId);
-    return res.status(200).json(result);
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
+export const submitFaceEvidence = handle(async (req) => {
+  const result = await checkinService.submitFaceEvidence(req.user.id, req.params.attemptId, req.body);
+  await notifyAttendanceRecordsChanged({ attemptId: req.params.attemptId });
+  return result;
+});
 
-export const getMySessionDetail = async (req, res) => {
-  try {
-    const detail = await checkinService.getStudentSessionDetail(req.user.id, req.params.sessionId);
-    return res.status(200).json(detail);
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
+export const uploadFaceEvidenceImage = handle(async (req) => {
+  const result = await checkinService.uploadFaceEvidenceImage(req.user.id, req.params.attemptId, req.body);
+  await notifyAttendanceRecordsChanged({ attemptId: req.params.attemptId });
+  return result;
+});
 
-export const recordFaceConsent = async (req, res) => {
-  try {
-    const result = await checkinService.recordFaceConsent(req.user.id, req.body);
-    return res.status(result.idempotent ? 200 : 201).json(result);
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
+export const getTeacherSessionRecords = handle(
+  (req) => checkinService.getTeacherSessionRecords(req.user, req.params.sessionId, req.query),
+);
+export const getTeacherSessionDetail = handle(
+  (req) => checkinService.getTeacherSessionDetail(req.user, req.params.sessionId),
+);
+export const getTeacherClassStudentStats = handle(
+  (req) => checkinService.getTeacherClassStudentStats(req.user, req.params.classId),
+);
+export const getTeacherStudentRecords = handle(
+  (req) => checkinService.getTeacherStudentRecords(req.user, req.params.classId, req.params.studentId),
+);
 
-export const enrollFaceProfile = async (req, res) => {
-  try {
-    const result = await checkinService.enrollFaceProfile(req.user.id, req.body);
-    return res.status(result.idempotent ? 200 : 201).json(result);
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
+const handleRecordStatusChange = (action) => handle(async (req) => {
+  const result = await action(req.user, req.params.recordId, req.body);
+  await notifyAttendanceStatusUpdated(result, req.user);
+  await notifyAttendanceRecordsChanged({ recordId: req.params.recordId });
+  return result;
+});
 
-export const revokeFaceConsent = async (req, res) => {
-  try {
-    const result = await checkinService.revokeFaceConsent(req.user.id);
-    return res.status(200).json(result);
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
-
-export const createStudentAttendanceAttempt = async (req, res) => {
-  try {
-    const result = await checkinService.createStudentAttendanceAttempt(req.user.id, req.params.sessionId, req.body);
-    await notifyAttendanceRecordsChanged({ sessionId: req.params.sessionId });
-    return res.status(result.idempotent ? 200 : 201).json(result);
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
-
-export const cancelStudentAttendanceAttempt = async (req, res) => {
-  try {
-    const result = await checkinService.cancelStudentAttendanceAttempt(req.user.id, req.params.attemptId);
-    await notifyAttendanceRecordsChanged({ attemptId: req.params.attemptId });
-    return res.status(200).json(result);
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
-
-export const submitBleEvidence = async (req, res) => {
-  try {
-    const result = await checkinService.submitBleEvidence(req.user.id, req.params.attemptId, req.body);
-    await notifyAttendanceRecordsChanged({ attemptId: req.params.attemptId });
-    return res.status(200).json(result);
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
-
-export const submitFaceEvidence = async (req, res) => {
-  try {
-    const result = await checkinService.submitFaceEvidence(req.user.id, req.params.attemptId, req.body);
-    await notifyAttendanceRecordsChanged({ attemptId: req.params.attemptId });
-    return res.status(200).json(result);
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
-
-export const getTeacherSessionRecords = async (req, res) => {
-  try {
-    const result = await checkinService.getTeacherSessionRecords(req.user, req.params.sessionId, req.query);
-    return res.status(200).json(result);
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
-
-export const getTeacherSessionDetail = async (req, res) => {
-  try {
-    const result = await checkinService.getTeacherSessionDetail(req.user, req.params.sessionId);
-    return res.status(200).json(result);
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
-
-export const reviewAttendanceRecord = async (req, res) => {
-  try {
-    const result = await checkinService.reviewAttendanceRecord(req.user, req.params.recordId, req.body);
-    await notifyAttendanceStatusUpdated(result, req.user);
-    await notifyAttendanceRecordsChanged({ recordId: req.params.recordId });
-    return res.status(200).json(result);
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
-
-export const getTeacherClassStudentStats = async (req, res) => {
-  try {
-    return res.json(await checkinService.getTeacherClassStudentStats(req.user, req.params.classId));
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
-
-export const getTeacherStudentRecords = async (req, res) => {
-  try {
-    return res.json(await checkinService.getTeacherStudentRecords(req.user, req.params.classId, req.params.studentId));
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
-
-export const manualCheckInAttendanceRecord = async (req, res) => {
-  try {
-    const result = await checkinService.manualCheckInAttendanceRecord(req.user, req.params.recordId, req.body);
-    await notifyAttendanceStatusUpdated(result, req.user);
-    await notifyAttendanceRecordsChanged({ recordId: req.params.recordId });
-    return res.json(result);
-  } catch (error) {
-    return sendError(res, error);
-  }
-};
-
-export const updateAttendanceRecordStatus = async (req, res) => {
-  try {
-    const result = await checkinService.updateAttendanceRecordStatus(req.user, req.params.recordId, req.body);
-    await notifyAttendanceStatusUpdated(result, req.user);
-    await notifyAttendanceRecordsChanged({ recordId: req.params.recordId });
-    return res.json(result);
-  } catch (error) { return sendError(res, error); }
-};
+export const reviewAttendanceRecord = handleRecordStatusChange(checkinService.reviewAttendanceRecord);
+export const manualCheckInAttendanceRecord = handleRecordStatusChange(checkinService.manualCheckInAttendanceRecord);
+export const updateAttendanceRecordStatus = handleRecordStatusChange(checkinService.updateAttendanceRecordStatus);

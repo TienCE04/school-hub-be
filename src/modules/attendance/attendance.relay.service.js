@@ -1,12 +1,13 @@
 import prisma from "../../config/prisma.js";
 import { hashToken } from "../../shared/utils/hash.js";
 import { parseId } from "./attendance.checkin.shared.js";
+import { getAttendanceRemoteConfig } from "./attendance.remote-config.js";
 import {
-  BLE_TOKEN_ROTATE_SECONDS, BLE_TOKEN_TTL_SECONDS, conflict, createBleToken,
+  conflict, createBleToken, getBleTokenExpiry, getBleTokenRotateSeconds,
   notFound,
 } from "./attendance.service.shared.js";
 
-const getVerifiedRelayAttempts = (tx, sessionId, studentId) => tx.attendanceAttempt.findMany({
+const getVerifiedRelayAttempts = (tx, sessionId, studentId, take) => tx.attendanceAttempt.findMany({
   where: {
     status: "VERIFIED",
     record: { is: { sessionId, studentId, status: { in: ["PRESENT", "LATE"] }, source: "ONLINE" } },
@@ -15,10 +16,12 @@ const getVerifiedRelayAttempts = (tx, sessionId, studentId) => tx.attendanceAtte
   },
   select: { id: true },
   orderBy: { id: "desc" },
+  ...(take ? { take } : {}),
 });
 
 export const createStudentRelayBeacon = async (studentId, rawSessionId) => {
   const sessionId = parseId(rawSessionId, "sessionId");
+  await getAttendanceRemoteConfig();
   const now = new Date();
   return prisma.$transaction(async (tx) => {
     const session = await tx.attendanceSession.findUnique({
@@ -41,17 +44,13 @@ export const createStudentRelayBeacon = async (studentId, rawSessionId) => {
       throw conflict("RELAY_ATTENDANCE_REQUIRED", "Chỉ sinh viên đang hoạt động trong phiên mới có thể phát BLE");
     }
 
-    const relayAttempts = await getVerifiedRelayAttempts(tx, sessionId, studentId);
-    const relayAttempt = relayAttempts[0];
+    const [relayAttempt] = await getVerifiedRelayAttempts(tx, sessionId, studentId, 1);
     if (!relayAttempt) {
       throw conflict("RELAY_ATTENDANCE_REQUIRED", "Chỉ sinh viên đã xác minh BLE và khuôn mặt, được ghi nhận có mặt, mới có thể phát BLE giúp bạn khác");
     }
 
     const token = createBleToken();
-    const expiresAt = new Date(Math.min(
-      now.getTime() + BLE_TOKEN_TTL_SECONDS * 1000,
-      session.expiresAt.getTime(),
-    ));
+    const expiresAt = getBleTokenExpiry(now, session.expiresAt);
     const tokenHash = hashToken(token);
     await tx.attendanceSessionChallenge.create({
       data: {
@@ -71,7 +70,7 @@ export const createStudentRelayBeacon = async (studentId, rawSessionId) => {
       sessionCode: session.sessionCode,
       token,
       expiresAt: expiresAt.toISOString(),
-      rotateEverySeconds: BLE_TOKEN_ROTATE_SECONDS,
+      rotateEverySeconds: getBleTokenRotateSeconds(),
     };
   });
 };

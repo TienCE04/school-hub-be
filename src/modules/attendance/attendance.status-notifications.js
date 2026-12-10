@@ -2,14 +2,17 @@ import prisma from "../../config/prisma.js";
 import { getIO } from "../../realtime/gateway/index.js";
 import { createSocketPayload } from "../../realtime/events/payload.js";
 import { sendPushNotificationToUsers } from "../../shared/utils/fcm.js";
+import { VIETNAM_TIME_ZONE } from "./attendance.service.shared.js";
 
 const statusLabels = {
   PRESENT: "Có mặt", LATE: "Đi muộn", ABSENT: "Vắng mặt", EXCUSED: "Vắng có phép",
 };
 
+const vietnamLocaleDateFormatter = new Intl.DateTimeFormat("vi-VN", { timeZone: VIETNAM_TIME_ZONE });
+
 export const buildAttendanceStatusNotification = (result, session, actor) => {
   const changedAt = result.updatedAt || result.reviewedAt;
-  const date = new Date(session.attendanceDate).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
+  const date = vietnamLocaleDateFormatter.format(new Date(session.attendanceDate));
   return createSocketPayload("notification", "notification_received", {
     id: `attendance-status:${result.recordId}:${changedAt}:${result.status}`,
     notificationType: "Attendance",

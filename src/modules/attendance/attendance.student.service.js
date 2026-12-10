@@ -1,5 +1,5 @@
 import prisma from "../../config/prisma.js";
-import { getFaceEnrollmentMethod, hasUsableFaceSampleSet } from "./attendance.checkin.shared.js";
+import { getFaceEnrollmentMethod, isFaceProfileUsable } from "./attendance.checkin.shared.js";
 import {
   badRequest, parseDate, parseOptionalInt, SESSION_STATUSES, toIso, toSessionDto,
 } from "./attendance.service.shared.js";
@@ -102,10 +102,7 @@ export const getMyFaceProfile = async (studentId) => {
     };
   }
 
-  const usable = profile.status === "ACTIVE"
-    && !profile.consentRevokedAt
-    && (!profile.retentionExpiresAt || profile.retentionExpiresAt > new Date())
-    && hasUsableFaceSampleSet(profile.samples);
+  const usable = isFaceProfileUsable(profile);
 
   return {
     status: usable ? profile.status : profile.status === "ACTIVE" ? "SUSPENDED" : profile.status,

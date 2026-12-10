@@ -1,7 +1,7 @@
 import prisma from "../../config/prisma.js";
 import {
   addAuditLog, badRequest, conflict, getAttemptResponse, getStudentAttempt,
-  hasUsableFaceSampleSet, notFound, parseId,
+  isFaceProfileUsable, notFound, parseId,
 } from "./attendance.checkin.shared.js";
 
 export const createStudentAttendanceAttempt = async (studentId, rawSessionId, body = {}) => {
@@ -42,24 +42,25 @@ export const createStudentAttendanceAttempt = async (studentId, rawSessionId, bo
         throw conflict("SESSION_CONFIGURATION_UNSUPPORTED", "Phiên chưa bật đủ BLE và xác minh khuôn mặt");
       }
 
-      const participant = await tx.attendanceSessionParticipant.findUnique({
-        where: { sessionId_studentId: { sessionId, studentId } },
-      });
+      const [participant, record, faceProfile] = await Promise.all([
+        tx.attendanceSessionParticipant.findUnique({
+          where: { sessionId_studentId: { sessionId, studentId } },
+          select: { status: true },
+        }),
+        tx.attendanceRecord.findUnique({
+          where: { sessionId_studentId: { sessionId, studentId } },
+        }),
+        tx.faceProfile.findUnique({
+          where: { userId: studentId },
+          include: { samples: { where: { isActive: true }, select: { id: true, sampleType: true } } },
+        }),
+      ]);
       if (!participant || participant.status !== "ACTIVE") {
         throw notFound("Sinh viên không thuộc danh sách điểm danh của phiên");
       }
-      const record = await tx.attendanceRecord.findUnique({
-        where: { sessionId_studentId: { sessionId, studentId } },
-      });
       if (!record) throw conflict("ATTENDANCE_RECORD_MISSING", "Phiên chưa có record điểm danh cho sinh viên");
       if (record.status !== "PENDING") throw conflict("ATTENDANCE_ALREADY_FINAL", "Kết quả điểm danh đã được chốt");
-
-      const faceProfile = await tx.faceProfile.findUnique({
-        where: { userId: studentId },
-        include: { samples: { where: { isActive: true }, select: { id: true, sampleType: true } } },
-      });
-      if (!faceProfile || faceProfile.status !== "ACTIVE" || !hasUsableFaceSampleSet(faceProfile.samples)
-          || faceProfile.consentRevokedAt || (faceProfile.retentionExpiresAt && faceProfile.retentionExpiresAt <= now)) {
+      if (!isFaceProfileUsable(faceProfile, now)) {
         throw conflict("FACE_PROFILE_REQUIRED", "Sinh viên cần đăng ký khuôn mặt còn hiệu lực trước khi điểm danh");
       }
 

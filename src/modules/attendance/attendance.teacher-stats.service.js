@@ -1,6 +1,6 @@
 import prisma from "../../config/prisma.js";
 import { assertClassManager, notFound, parseRequiredId, toIso } from "./attendance.service.shared.js";
-import { RECORD_STATUSES } from "./attendance.checkin.shared.js";
+import { createRecordStatusSummary, RECORD_STATUSES } from "./attendance.checkin.shared.js";
 
 const authorizeClass = async (user, rawClassId) => {
   const classId = parseRequiredId(rawClassId, "classId");
@@ -27,7 +27,7 @@ export const getTeacherClassStudentStats = async (user, rawClassId) => {
   ]);
   const totals = new Map();
   for (const row of counts) {
-    const total = totals.get(row.studentId) || { countCheckIn: 0, totalSessions: 0, statusCounts: Object.fromEntries(RECORD_STATUSES.map((status) => [status, 0])) };
+    const total = totals.get(row.studentId) || { countCheckIn: 0, totalSessions: 0, statusCounts: createRecordStatusSummary() };
     total.statusCounts[row.status] += row._count._all;
     total.totalSessions += row._count._all;
     if (["PRESENT", "LATE"].includes(row.status)) total.countCheckIn += row._count._all;
@@ -35,7 +35,7 @@ export const getTeacherClassStudentStats = async (user, rawClassId) => {
   }
   const students = members.map(({ user: student }) => {
     const total = totals.get(student.id);
-    const statusCounts = total?.statusCounts || Object.fromEntries(RECORD_STATUSES.map((status) => [status, 0]));
+    const statusCounts = total?.statusCounts || createRecordStatusSummary();
     const decided = statusCounts.PRESENT + statusCounts.LATE + statusCounts.ABSENT + statusCounts.REJECTED;
     return {
       studentId: student.id,

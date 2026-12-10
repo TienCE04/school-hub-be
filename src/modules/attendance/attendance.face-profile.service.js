@@ -1,9 +1,11 @@
 import prisma from "../../config/prisma.js";
 import { encryptFaceEmbedding } from "./face-embedding.crypto.js";
+import { getAttendanceRemoteConfig } from "./attendance.remote-config.js";
 import {
-  addAuditLog, badRequest, conflict, FACE_SAMPLE_TYPES, getRetentionDays,
-  getFaceEnrollmentMethod, hasUsableFaceSampleSet, normalizeEmbedding, notFound,
-  parseDateTime, parseId, PROFILE_AVATAR_SAMPLE_TYPE, REQUIRED_SAMPLE_TYPES, toIso,
+  addAuditLog, badRequest, CAMERA_SINGLE_FRONT_METHOD, conflict, FACE_SAMPLE_TYPES, getRetentionDays,
+  getFaceEnrollmentMethod, isFaceProfileUsable, normalizeEmbedding, notFound,
+  parseDateTime, parseId, PROFILE_AVATAR_SAMPLE_TYPE, REQUIRED_SAMPLE_TYPES,
+  SINGLE_FRONT_SAMPLE_TYPE, toIso,
 } from "./attendance.checkin.shared.js";
 
 export const getStudentSessionDetail = async (studentId, rawSessionId) => {
@@ -33,7 +35,7 @@ export const getStudentSessionDetail = async (studentId, rawSessionId) => {
   });
   if (!session) throw notFound("Không tìm thấy phiên điểm danh");
 
-  const [participant, classMember] = await Promise.all([
+  const [participant, classMember, faceProfile, remoteConfig] = await Promise.all([
     prisma.attendanceSessionParticipant.findUnique({
       where: { sessionId_studentId: { sessionId, studentId } },
       select: { status: true },
@@ -42,6 +44,16 @@ export const getStudentSessionDetail = async (studentId, rawSessionId) => {
       where: { userId_classId: { userId: studentId, classId: session.classId } },
       select: { status: true },
     }),
+    prisma.faceProfile.findUnique({
+      where: { userId: studentId },
+      select: {
+        status: true,
+        consentRevokedAt: true,
+        retentionExpiresAt: true,
+        samples: { where: { isActive: true }, select: { sampleType: true } },
+      },
+    }),
+    getAttendanceRemoteConfig(),
   ]);
   const canView = participant?.status === "ACTIVE" || (
     classMember?.status === "ACTIVE"
@@ -52,19 +64,7 @@ export const getStudentSessionDetail = async (studentId, rawSessionId) => {
   if (!canView) throw notFound("Không tìm thấy phiên điểm danh");
 
   const record = session.records[0] || null;
-  const faceProfile = await prisma.faceProfile.findUnique({
-    where: { userId: studentId },
-    select: {
-      status: true,
-      consentRevokedAt: true,
-      retentionExpiresAt: true,
-      samples: { where: { isActive: true }, select: { sampleType: true } },
-    },
-  });
-  const faceReady = faceProfile?.status === "ACTIVE"
-    && !faceProfile.consentRevokedAt
-    && (!faceProfile.retentionExpiresAt || faceProfile.retentionExpiresAt > now)
-    && hasUsableFaceSampleSet(faceProfile.samples);
+  const faceReady = isFaceProfileUsable(faceProfile, now);
   return {
     sessionId: session.id,
     // The student must match this session when several teacher phones are advertising nearby.
@@ -101,9 +101,11 @@ export const getStudentSessionDetail = async (studentId, rawSessionId) => {
       && (!session.config?.requireFace || faceReady),
     faceProfileRequired: Boolean(session.config?.requireFace),
     faceProfileReady: faceReady,
-    faceLivenessRequired: session.config?.faceLivenessRequired !== false,
-    bleMinScanCount: session.config?.bleMinScanCount || 1,
-    bleScanDurationSeconds: session.config?.bleScanDurationSeconds || 0,
+    faceLivenessRequired: remoteConfig.faceLivenessEnabled !== false
+      && remoteConfig.faceChallengeEnabled !== false
+      && session.config?.faceLivenessRequired !== false,
+    bleMinScanCount: session.config?.bleMinScanCount || remoteConfig.bleMinScanCount || 1,
+    bleScanDurationSeconds: session.config?.bleScanDurationSeconds || remoteConfig.bleScanDurationSeconds || 0,
   };
 };
 
@@ -208,13 +210,20 @@ export const enrollFaceProfile = async (studentId, body = {}) => {
 
   const sampleTypes = normalized.map((sample) => sample.sampleType);
   const isAvatarEnrollment = sampleTypes.length === 1 && sampleTypes[0] === PROFILE_AVATAR_SAMPLE_TYPE;
+  const isSingleFrontEnrollment = sampleTypes.length === 1 && sampleTypes[0] === SINGLE_FRONT_SAMPLE_TYPE;
   const isCameraEnrollment = sampleTypes.length >= REQUIRED_SAMPLE_TYPES.length
     && sampleTypes.length <= REQUIRED_SAMPLE_TYPES.length + 1
     && REQUIRED_SAMPLE_TYPES.every((required) => sampleTypes.includes(required))
     && !sampleTypes.includes(PROFILE_AVATAR_SAMPLE_TYPE);
-  if (new Set(sampleTypes).size !== sampleTypes.length || (!isAvatarEnrollment && !isCameraEnrollment)) {
-    throw badRequest("Enrollment must contain only PROFILE_AVATAR or FRONT, LEFT, RIGHT and optionally EXTRA");
+  if (new Set(sampleTypes).size !== sampleTypes.length
+      || (!isAvatarEnrollment && !isSingleFrontEnrollment && !isCameraEnrollment)) {
+    throw badRequest("Enrollment must contain only PROFILE_AVATAR, FRONT, or FRONT, LEFT, RIGHT and optionally EXTRA");
   }
+  const enrollmentMethod = isAvatarEnrollment
+    ? PROFILE_AVATAR_SAMPLE_TYPE
+    : isSingleFrontEnrollment
+      ? CAMERA_SINGLE_FRONT_METHOD
+      : "CAMERA_3_POSE";
   const modelName = normalized[0].modelName;
   const modelVersion = normalized[0].modelVersion;
   const dimension = normalized[0].dimension;
@@ -224,8 +233,11 @@ export const enrollFaceProfile = async (studentId, body = {}) => {
     throw badRequest("All enrollment samples must use the same model, version and embedding dimension");
   }
 
+  const remoteConfig = await getAttendanceRemoteConfig();
   const now = new Date();
-  const retentionExpiresAt = new Date(now.getTime() + getRetentionDays() * 24 * 60 * 60 * 1000);
+  const retentionExpiresAt = new Date(
+    now.getTime() + getRetentionDays(remoteConfig.faceRetentionDays) * 24 * 60 * 60 * 1000,
+  );
 
   const enrollment = await prisma.$transaction(async (tx) => {
     const current = await tx.faceProfile.findUnique({
@@ -288,7 +300,7 @@ export const enrollFaceProfile = async (studentId, body = {}) => {
       metadata: {
         stage: "ENROLLED",
         sampleCount: encryptedSamples.length,
-        enrollmentMethod: isAvatarEnrollment ? PROFILE_AVATAR_SAMPLE_TYPE : "CAMERA_3_POSE",
+        enrollmentMethod,
         modelName,
         modelVersion,
         dimension,
@@ -297,7 +309,7 @@ export const enrollFaceProfile = async (studentId, body = {}) => {
     return {
       profile: updated,
       sampleCount: encryptedSamples.length,
-      enrollmentMethod: isAvatarEnrollment ? PROFILE_AVATAR_SAMPLE_TYPE : "CAMERA_3_POSE",
+      enrollmentMethod,
       idempotent: false,
     };
   });

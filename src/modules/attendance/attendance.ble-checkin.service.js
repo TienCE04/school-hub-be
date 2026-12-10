@@ -1,5 +1,6 @@
 import prisma from "../../config/prisma.js";
 import { hashToken } from "../../shared/utils/hash.js";
+import { getAttendanceRemoteConfig } from "./attendance.remote-config.js";
 import {
   badRequest, conflict, getAttemptExpiry, getStudentAttempt, issueFaceChallenge,
   FACE_VERIFICATION_MODES, markAttemptRejected, parseDateTime, parseId, toIso,
@@ -37,12 +38,17 @@ export const submitBleEvidence = async (studentId, rawAttemptId, body = {}) => {
   const lastSeenAt = parseDateTime(body.lastSeenAt, "lastSeenAt", { optional: true });
   if (firstSeenAt && lastSeenAt && firstSeenAt > lastSeenAt) throw badRequest("firstSeenAt must be before lastSeenAt");
 
+  const remoteConfig = await getAttendanceRemoteConfig();
+
   return prisma.$transaction(async (tx) => {
     const attempt = await getStudentAttempt(tx, studentId, attemptId);
     const now = new Date();
     const session = attempt.record.session;
     const record = attempt.record;
-    if (faceVerificationMode === "CAPTURE" && session.config?.faceLivenessRequired !== false) {
+    const livenessRequired = remoteConfig.faceLivenessEnabled !== false
+      && remoteConfig.faceChallengeEnabled !== false
+      && session.config?.faceLivenessRequired !== false;
+    if (faceVerificationMode === "CAPTURE" && livenessRequired) {
       throw conflict("FACE_CAPTURE_MODE_DISABLED", "Phiên này yêu cầu xác minh liveness");
     }
     if (attempt.status === "VERIFIED" || attempt.status === "PENDING_REVIEW") {
@@ -62,7 +68,8 @@ export const submitBleEvidence = async (studentId, rawAttemptId, body = {}) => {
     if (attempt.status !== "RECEIVED" && attempt.status !== "VERIFYING") {
       throw conflict("ATTEMPT_NOT_ACTIVE", "Lần điểm danh không còn hoạt động; hãy tạo lần thử mới");
     }
-    const maxAttemptSeconds = session.config?.maxAttemptSeconds || 30;
+    const maxAttemptSeconds = session.config?.maxAttemptSeconds || remoteConfig.maxAttemptSeconds || 30;
+    const faceChallengeTtlSeconds = session.config?.faceLivenessChallengeSeconds || remoteConfig.faceChallengeTtlSeconds;
     if (getAttemptExpiry(attempt, maxAttemptSeconds) <= now) {
       await tx.attendanceAttempt.update({ where: { id: attemptId }, data: { status: "EXPIRED", errorCode: "ATTEMPT_EXPIRED" } });
       await tx.attendanceRecord.updateMany({
@@ -93,9 +100,15 @@ export const submitBleEvidence = async (studentId, rawAttemptId, body = {}) => {
           },
         };
       }
-      const renewedChallenge = await issueFaceChallenge(tx, session.id, attemptId, now, faceVerificationMode);
+      const renewedChallenge = await issueFaceChallenge(
+        tx, session.id, attemptId, now, faceVerificationMode, null, faceChallengeTtlSeconds,
+      );
       return { attemptId, status: "BLE_VERIFIED", nextStep: "FACE_VERIFICATION", faceChallenge: renewedChallenge };
     }
+
+    const effectiveMinScanCount = session.config?.bleMinScanCount ?? remoteConfig.bleMinScanCount ?? 1;
+    const effectiveScanDurationSeconds = session.config?.bleScanDurationSeconds ?? remoteConfig.bleScanDurationSeconds ?? 0;
+    const effectiveRssiThreshold = session.config?.bleRssiThreshold ?? remoteConfig.bleRssiThreshold ?? null;
 
     let failure = null;
     if (session.status !== "ACTIVE" || session.startsAt > now || session.expiresAt <= now) {
@@ -108,15 +121,16 @@ export const submitBleEvidence = async (studentId, rawAttemptId, body = {}) => {
       failure = { code: "BLE_SESSION_MISMATCH", message: "Beacon không thuộc phiên điểm danh này" };
     } else if (!session.config.bleTokenExpiresAt || session.config.bleStoppedAt) {
       failure = { code: "BLE_TOKEN_EXPIRED", message: "Token BLE không còn hiệu lực" };
-    } else if (scanCount < (session.config.bleMinScanCount || 1)) {
+    } else if (scanCount < effectiveMinScanCount) {
       failure = { code: "BLE_SCAN_INSUFFICIENT", message: "Chưa nhận đủ tín hiệu BLE" };
-    } else if (scanDurationMs < (session.config.bleScanDurationSeconds || 0) * 1000) {
+    } else if (scanDurationMs < effectiveScanDurationSeconds * 1000) {
       failure = { code: "BLE_SCAN_TOO_SHORT", message: "Thời gian quét BLE chưa đủ" };
-    } else if (session.config.bleRssiThreshold != null && rssiAverage != null
-        && rssiAverage < session.config.bleRssiThreshold) {
+    } else if (effectiveRssiThreshold != null && rssiAverage != null
+        && rssiAverage < effectiveRssiThreshold) {
       failure = { code: "BLE_SIGNAL_TOO_WEAK", message: "Tín hiệu BLE quá yếu" };
     }
 
+    const tokenHash = hashToken(token);
     let tokenChallenge = null;
     let relaySourceStudentId = null;
     if (!failure) {
@@ -124,7 +138,7 @@ export const submitBleEvidence = async (studentId, rawAttemptId, body = {}) => {
         where: {
           sessionId: session.id,
           type: "BLE_TOKEN",
-          tokenFingerprint: hashToken(token),
+          tokenFingerprint: tokenHash,
           issuedAt: { lte: now },
           expiresAt: { gt: now },
           consumedAt: null,
@@ -172,54 +186,40 @@ export const submitBleEvidence = async (studentId, rawAttemptId, body = {}) => {
       failure ||= { code: "BLE_OBSERVATION_TIME_INVALID", message: "Thời điểm nhận tín hiệu BLE không hợp lệ" };
     }
 
+    const baseEvidence = {
+      attemptId,
+      advertisedDeviceKey: relaySourceStudentId
+        ? `student-relay:${relaySourceStudentId}`
+        : session.device?.deviceKey || null,
+      advertisedSessionCode,
+      tokenFingerprint: tokenHash,
+      rssiMin,
+      rssiMax,
+      rssiAverage,
+      scanCount,
+      scanDurationMs,
+      firstSeenAt,
+      lastSeenAt,
+    };
+
     if (failure) {
       await tx.attendanceBleEvidence.create({
-        data: {
-          attemptId,
-          advertisedDeviceKey: relaySourceStudentId
-            ? `student-relay:${relaySourceStudentId}`
-            : session.device?.deviceKey || null,
-          advertisedSessionCode,
-          tokenFingerprint: hashToken(token),
-          rssiMin,
-          rssiMax,
-          rssiAverage,
-          scanCount,
-          scanDurationMs,
-          firstSeenAt,
-          lastSeenAt,
-          status: "FAILED",
-          failureReason: failure.code,
-        },
+        data: { ...baseEvidence, status: "FAILED", failureReason: failure.code },
       });
       await markAttemptRejected(tx, attempt, record, { ...failure, now });
       return { attemptId, status: "REJECTED", code: failure.code, message: failure.message, nextStep: "RETRY_CHECKIN" };
     }
 
     await tx.attendanceBleEvidence.create({
-      data: {
-        attemptId,
-        advertisedDeviceKey: relaySourceStudentId
-          ? `student-relay:${relaySourceStudentId}`
-          : session.device.deviceKey,
-        advertisedSessionCode,
-        tokenFingerprint: hashToken(token),
-        rssiMin,
-        rssiMax,
-        rssiAverage,
-        scanCount,
-        scanDurationMs,
-        firstSeenAt,
-        lastSeenAt,
-        status: "VERIFIED",
-        verifiedAt: now,
-      },
+      data: { ...baseEvidence, status: "VERIFIED", verifiedAt: now },
     });
     await tx.attendanceAttempt.update({
       where: { id: attemptId },
       data: { status: "VERIFYING", submittedAt: now, serverReceivedAt: now },
     });
-    const faceChallenge = await issueFaceChallenge(tx, session.id, attemptId, now, faceVerificationMode);
+    const faceChallenge = await issueFaceChallenge(
+      tx, session.id, attemptId, now, faceVerificationMode, null, faceChallengeTtlSeconds,
+    );
     return { attemptId, status: "BLE_VERIFIED", nextStep: "FACE_VERIFICATION", faceChallenge };
   });
 };

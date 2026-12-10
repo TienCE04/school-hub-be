@@ -6,7 +6,7 @@ export {
   createStudentAttendanceAttempt, cancelStudentAttendanceAttempt,
 } from "./attendance.attempt.service.js";
 export { submitBleEvidence } from "./attendance.ble-checkin.service.js";
-export { submitFaceEvidence } from "./attendance.face-checkin.service.js";
+export { submitFaceEvidence, uploadFaceEvidenceImage } from "./attendance.face-checkin.service.js";
 export {
   getTeacherSessionRecords, getTeacherSessionDetail, reviewAttendanceRecord,
   manualCheckInAttendanceRecord,

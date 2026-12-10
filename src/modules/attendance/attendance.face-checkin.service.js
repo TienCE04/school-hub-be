@@ -3,27 +3,32 @@ import { hashToken } from "../../shared/utils/hash.js";
 import { decryptFaceEmbedding } from "./face-embedding.crypto.js";
 import { isAttendanceLate } from "./attendance.checkin-window.js";
 import { decodeFaceEvidenceImage } from "./attendance.face-image.js";
-import { FACE_CAPTURES_PER_ROUND, FACE_MAX_CAPTURES, getFaceRetryStep } from "./attendance.face-retry.js";
+import { getFaceRetryLimits, getFaceRetryStep } from "./attendance.face-retry.js";
+import { getAttendanceRemoteConfig } from "./attendance.remote-config.js";
 import {
   badRequest, conflict, cosineSimilarity, FACE_CHALLENGE_ACTIONS, fail,
-  getAttemptExpiry, getFaceThreshold, getStudentAttempt, hasUsableFaceSampleSet,
+  getAttemptExpiry, getFaceThreshold, getStudentAttempt, isFaceProfileUsable,
   issueFaceChallenge, normalizeEmbedding, parseId, toIso,
 } from "./attendance.checkin.shared.js";
 
-const pendingFaceResult = (attemptId, completedCaptures, faceChallenge) => ({
+const pendingFaceResult = (attemptId, completedCaptures, faceChallenge, retryLimits) => ({
   attemptId,
   attemptStatus: "VERIFYING",
   attendanceStatus: "PENDING",
   verificationStatus: "VERIFYING",
   reasonCode: "FACE_NOT_MATCHED",
-  nextStep: getFaceRetryStep(completedCaptures),
+  nextStep: getFaceRetryStep(completedCaptures, retryLimits),
   faceChallenge,
   faceCaptureNumber: completedCaptures + 1,
-  faceCapturesPerRound: FACE_CAPTURES_PER_ROUND,
-  maxFaceCaptures: FACE_MAX_CAPTURES,
+  faceCapturesPerRound: retryLimits.capturesPerRound,
+  maxFaceCaptures: retryLimits.maxCaptures,
 });
 
-export const createFaceEvidenceService = ({ database = prisma, decodeEmbedding = decryptFaceEmbedding } = {}) =>
+export const createFaceEvidenceService = ({
+  database = prisma,
+  decodeEmbedding = decryptFaceEmbedding,
+  getRemoteConfig = getAttendanceRemoteConfig,
+} = {}) =>
 async (studentId, rawAttemptId, body = {}) => {
   const attemptId = parseId(rawAttemptId, "attemptId");
   const modelName = String(body.modelName || "").trim();
@@ -44,6 +49,24 @@ async (studentId, rawAttemptId, body = {}) => {
   if (qualityScore !== null && (!Number.isFinite(qualityScore) || qualityScore < 0 || qualityScore > 1)) {
     throw badRequest("qualityScore must be between 0 and 1");
   }
+
+  const remoteConfig = await getRemoteConfig();
+  const isCaptureModeRequest = completedChallengeType === "CAPTURE";
+  const manualMaxAttempts = isCaptureModeRequest && Number.isInteger(remoteConfig?.faceManualMaxAttempts)
+    && remoteConfig.faceManualMaxAttempts >= 1
+    ? remoteConfig.faceManualMaxAttempts
+    : null;
+  const retryLimits = manualMaxAttempts !== null
+    ? getFaceRetryLimits({
+      autoCaptureCount: manualMaxAttempts - 1,
+      capturesPerRound: manualMaxAttempts,
+      automaticRounds: 1,
+    })
+    : getFaceRetryLimits({
+      autoCaptureCount: remoteConfig?.faceAutoCaptureCount,
+      capturesPerRound: remoteConfig?.faceCapturesPerRound,
+      automaticRounds: remoteConfig?.faceAutomaticRounds,
+    });
 
   return database.$transaction(async (tx) => {
     const attempt = await getStudentAttempt(tx, studentId, attemptId);
@@ -74,7 +97,8 @@ async (studentId, rawAttemptId, body = {}) => {
     if (attempt.status !== "VERIFYING" || bleEvidence?.status !== "VERIFIED") {
       throw conflict("BLE_VERIFICATION_REQUIRED", "Cần được backend xác nhận BLE trước khi gửi khuôn mặt");
     }
-    const maxAttemptSeconds = session.config?.maxAttemptSeconds || 30;
+    const maxAttemptSeconds = session.config?.maxAttemptSeconds || remoteConfig?.maxAttemptSeconds || 30;
+    const faceChallengeTtlSeconds = session.config?.faceLivenessChallengeSeconds || remoteConfig?.faceChallengeTtlSeconds;
     if (getAttemptExpiry(attempt, maxAttemptSeconds) <= now) {
       await tx.attendanceAttempt.update({
         where: { id: attemptId },
@@ -102,9 +126,7 @@ async (studentId, rawAttemptId, body = {}) => {
       where: { userId: studentId },
       include: { samples: { where: { isActive: true }, orderBy: { id: "asc" } } },
     });
-    if (!faceProfile || faceProfile.status !== "ACTIVE" || faceProfile.consentRevokedAt
-        || (faceProfile.retentionExpiresAt && faceProfile.retentionExpiresAt <= now)
-        || !hasUsableFaceSampleSet(faceProfile.samples)) {
+    if (!isFaceProfileUsable(faceProfile, now)) {
       throw conflict("FACE_PROFILE_REQUIRED", "Hồ sơ khuôn mặt không còn hiệu lực");
     }
     if (faceProfile.modelName !== modelName || faceProfile.modelVersion !== modelVersion
@@ -113,13 +135,14 @@ async (studentId, rawAttemptId, body = {}) => {
       throw fail(422, "FACE_MODEL_MISMATCH", "Model hoặc chiều embedding không khớp hồ sơ đã đăng ký");
     }
 
+    const challengeHash = hashToken(challengeNonce);
     const challenge = await tx.attendanceSessionChallenge.findFirst({
       where: {
         sessionId: session.id,
         attemptId,
         type: "FACE_CHALLENGE",
         faceAction: completedChallengeType,
-        challengeHash: hashToken(challengeNonce),
+        challengeHash,
       },
       orderBy: { issuedAt: "desc" },
     });
@@ -136,19 +159,24 @@ async (studentId, rawAttemptId, body = {}) => {
       if (!outstanding) throw fail(422, "FACE_CHALLENGE_INVALID", "Face challenge đã hết hạn");
       return pendingFaceResult(attemptId, completedCaptures, {
         type: outstanding.faceAction, nonce: outstanding.nonce, expiresAt: toIso(outstanding.expiresAt),
-      });
+      }, retryLimits);
     }
     if (challenge.expiresAt <= now) throw fail(422, "FACE_CHALLENGE_INVALID", "Face challenge đã hết hạn");
-    if (completedCaptures >= FACE_MAX_CAPTURES) throw conflict("FACE_RETRIES_EXHAUSTED", "Đã hết lượt xác minh khuôn mặt");
+    if (completedCaptures >= retryLimits.maxCaptures) throw conflict("FACE_RETRIES_EXHAUSTED", "Đã hết lượt xác minh khuôn mặt");
 
     const isCaptureMode = completedChallengeType === "CAPTURE";
-    if (isCaptureMode && session.config?.faceLivenessRequired !== false) {
+    const livenessRequired = remoteConfig?.faceLivenessEnabled !== false
+      && remoteConfig?.faceChallengeEnabled !== false
+      && session.config?.faceLivenessRequired !== false;
+    if (isCaptureMode && livenessRequired) {
       throw conflict("FACE_CAPTURE_MODE_DISABLED", "Phiên này yêu cầu xác minh liveness");
     }
     if (isCaptureMode === livenessPassed) {
       throw badRequest("livenessPassed does not match the selected face verification mode");
     }
-    const threshold = getFaceThreshold();
+    const threshold = getFaceThreshold(
+      session.config?.faceSimilarityThreshold ?? remoteConfig?.faceSimilarityThreshold,
+    );
 
     const consumed = await tx.attendanceSessionChallenge.updateMany({
       where: { id: challenge.id, consumedAt: null, expiresAt: { gt: now } },
@@ -173,17 +201,18 @@ async (studentId, rawAttemptId, body = {}) => {
       reasonCode = "LIVENESS_FAILED";
       errorMessage = "Liveness challenge chưa đạt";
     } else {
-      const templates = faceProfile.samples.map((sample) => ({
-        sampleType: sample.sampleType,
-        embedding: decodeEmbedding(sample.embedding),
-      }));
-      const scores = templates.map(({ embedding }) => cosineSimilarity(probeEmbedding, embedding));
-      if (scores.some((score) => score === null || !Number.isFinite(score))) {
-        throw fail(500, "FACE_SAMPLE_INTEGRITY_ERROR", "Không thể so khớp một mẫu khuôn mặt đã lưu");
+      let maxScore = -Infinity;
+      for (const sample of faceProfile.samples) {
+        const score = cosineSimilarity(probeEmbedding, decodeEmbedding(sample.embedding));
+        if (score === null || !Number.isFinite(score)) {
+          throw fail(500, "FACE_SAMPLE_INTEGRITY_ERROR", "Không thể so khớp một mẫu khuôn mặt đã lưu");
+        }
+        if (score > maxScore) maxScore = score;
       }
-      similarityScore = Math.max(...scores);
+      similarityScore = maxScore;
       const isMatch = similarityScore >= threshold;
       const isLate = isAttendanceLate(session, attempt);
+      const nextRetryStep = isMatch ? null : getFaceRetryStep(completedCaptures + 1, retryLimits);
 
       if (isMatch && isLate && !session.config?.allowLate) {
         resultStatus = "FAILED";
@@ -198,10 +227,10 @@ async (studentId, rawAttemptId, body = {}) => {
         recordStatus = isLate ? "LATE" : "PRESENT";
         verificationStatus = "VERIFIED";
         checkedInAt = now;
-      } else if (getFaceRetryStep(completedCaptures + 1)) {
+      } else if (nextRetryStep) {
         const verificationData = {
           challengeType: completedChallengeType,
-          challengeHash: hashToken(challengeNonce),
+          challengeHash,
           challengeExpiresAt: challenge.expiresAt,
           modelName, modelVersion, embeddingDimension: dimension,
           similarityScore, qualityScore,
@@ -212,12 +241,12 @@ async (studentId, rawAttemptId, body = {}) => {
           create: { attemptId, ...verificationData },
           update: verificationData,
         });
-        const nextStep = getFaceRetryStep(completedCaptures + 1);
         const nextChallenge = await issueFaceChallenge(
           tx, session.id, attemptId, now, isCaptureMode ? "CAPTURE" : "LIVENESS",
-          nextStep === "RETRY_FACE_ROUND" ? null : completedChallengeType,
+          nextRetryStep === "RETRY_FACE_ROUND" ? null : completedChallengeType,
+          faceChallengeTtlSeconds,
         );
-        return pendingFaceResult(attemptId, completedCaptures + 1, nextChallenge);
+        return pendingFaceResult(attemptId, completedCaptures + 1, nextChallenge, retryLimits);
       } else if (session.config?.allowManualReview) {
         resultStatus = "REVIEW_REQUIRED";
         attemptStatus = "PENDING_REVIEW";
@@ -236,7 +265,7 @@ async (studentId, rawAttemptId, body = {}) => {
 
     const verificationData = {
       challengeType: completedChallengeType,
-      challengeHash: hashToken(challengeNonce),
+      challengeHash,
       challengeExpiresAt: challenge.expiresAt,
       modelName,
       modelVersion,
@@ -293,3 +322,34 @@ async (studentId, rawAttemptId, body = {}) => {
 };
 
 export const submitFaceEvidence = createFaceEvidenceService();
+
+export const createFaceEvidenceImageService = ({ database = prisma } = {}) =>
+async (studentId, rawAttemptId, body = {}) => {
+  const attemptId = parseId(rawAttemptId, "attemptId");
+  const evidenceImage = decodeFaceEvidenceImage(body.evidenceImageBase64);
+  if (!evidenceImage) {
+    throw badRequest("evidenceImageBase64 is required");
+  }
+
+  return database.$transaction(async (tx) => {
+    const attempt = await getStudentAttempt(tx, studentId, attemptId);
+    const { faceVerification } = attempt;
+    if (!faceVerification || !["VERIFIED", "REVIEW_REQUIRED", "FAILED"].includes(faceVerification.status)) {
+      throw conflict("FACE_VERIFICATION_NOT_FINAL", "Chỉ có thể gửi ảnh minh chứng sau khi xác minh khuôn mặt hoàn tất");
+    }
+    if (faceVerification.evidenceImage) {
+      return { attemptId, saved: true, idempotent: true };
+    }
+
+    await tx.attendanceFaceVerification.update({
+      where: { attemptId },
+      data: {
+        evidenceImage,
+        evidenceMimeType: "image/jpeg",
+      },
+    });
+    return { attemptId, saved: true, idempotent: false };
+  });
+};
+
+export const uploadFaceEvidenceImage = createFaceEvidenceImageService();

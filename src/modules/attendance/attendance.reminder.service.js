@@ -1,5 +1,6 @@
 import prisma from "../../config/prisma.js";
 import { getSubjectLessonWindows } from "./attendance.session-timing.js";
+import { toSessionConfigSnapshot } from "./attendance.service.shared.js";
 
 // The Android client schedules its own reminders, including sessions more than
 // 15 minutes away. A teacher's draft has no committed check-in time.
@@ -119,22 +120,6 @@ export async function getMySessionConfigs(user) {
     expiresAt: session.expiresAt.toISOString(),
     status: session.status,
     updatedAt: session.config.updatedAt.toISOString(),
-    config: {
-      requireBle: session.config.requireBle,
-      requireFace: session.config.requireFace,
-      faceLivenessRequired: session.config.faceLivenessRequired,
-      allowLate: session.config.allowLate,
-      allowManualReview: session.config.allowManualReview,
-      allowOfflineAttempt: session.config.allowOfflineAttempt,
-      lateAfterMinutes: session.config.lateAfterMinutes,
-      maxAttemptSeconds: session.config.maxAttemptSeconds,
-      bleRssiThreshold: session.config.bleRssiThreshold,
-      bleMinScanCount: session.config.bleMinScanCount,
-      bleScanDurationSeconds: session.config.bleScanDurationSeconds,
-      durationMinutes: session.config.durationMinutes,
-      teacherReminderMinutes: session.config.teacherReminderMinutes,
-      faceSimilarityThreshold: session.config.faceSimilarityThreshold,
-      faceLivenessChallengeSeconds: session.config.faceLivenessChallengeSeconds,
-    },
+    config: toSessionConfigSnapshot(session.config),
   }));
 }

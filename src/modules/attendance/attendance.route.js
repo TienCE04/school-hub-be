@@ -23,6 +23,7 @@ router.delete("/sessions/:sessionId/my/relay-beacon", authorize(["STUDENT"]), co
 router.delete("/attempts/:attemptId", authorize(["STUDENT"]), controller.cancelStudentAttendanceAttempt);
 router.post("/attempts/:attemptId/ble-evidence", authorize(["STUDENT"]), controller.submitBleEvidence);
 router.post("/attempts/:attemptId/evidence", authorize(["STUDENT"]), controller.submitFaceEvidence);
+router.post("/attempts/:attemptId/evidence-image", authorize(["STUDENT"]), controller.uploadFaceEvidenceImage);
 
 router.post("/devices/register", authorize(["TEACHER"]), controller.registerTeacherDevice);
 router.get("/my/devices", authorize(["TEACHER"]), controller.getMyTeacherDevices);

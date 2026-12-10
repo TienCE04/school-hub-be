@@ -1,8 +1,8 @@
 import prisma from "../../config/prisma.js";
 import { assertClassManager, getTeacherSessionDisplayStatus } from "./attendance.service.shared.js";
 import {
-  addAuditLog, badRequest, conflict, getSessionManager, notFound, parseId,
-  RECORD_STATUSES, toIso,
+  addAuditLog, badRequest, conflict, createRecordStatusSummary, getSessionForManager,
+  getSessionManager, notFound, parseId, RECORD_STATUSES, toIso,
 } from "./attendance.checkin.shared.js";
 
 export const getTeacherSessionRecords = async (user, rawSessionId, query = {}) => {
@@ -70,13 +70,14 @@ export const getTeacherSessionRecords = async (user, rawSessionId, query = {}) =
       _count: { _all: true },
     }),
   ]);
-  const participantRows = await prisma.attendanceSessionParticipant.findMany({
-    where: { sessionId, studentId: { in: records.map((record) => record.studentId) } },
-    select: { studentId: true, studentCodeSnapshot: true, studentNameSnapshot: true },
-  });
+  const participantRows = records.length
+    ? await prisma.attendanceSessionParticipant.findMany({
+      where: { sessionId, studentId: { in: records.map((record) => record.studentId) } },
+      select: { studentId: true, studentCodeSnapshot: true, studentNameSnapshot: true },
+    })
+    : [];
   const snapshots = new Map(participantRows.map((participant) => [participant.studentId, participant]));
-  const summary = Object.fromEntries(RECORD_STATUSES.map((value) => [value, 0]));
-  for (const item of grouped) summary[item.status] = item._count._all;
+  const summary = createRecordStatusSummary(grouped);
 
   return {
     session: {
@@ -163,7 +164,7 @@ export const createAttendanceStatusUpdater = ({ database = prisma } = {}) => asy
   return database.$transaction(async (tx) => {
     const record = await tx.attendanceRecord.findUnique({ where: { id: recordId } });
     if (!record) throw notFound("Không tìm thấy bản ghi điểm danh");
-    const session = await getSessionManager(tx, user, record.sessionId);
+    const session = await getSessionForManager(tx, user, record.sessionId);
     await assertClassManager(tx, user, session.classId);
     if (!["ACTIVE", "ENDED"].includes(session.status)) throw conflict("SESSION_NOT_EDITABLE", "Chỉ chỉnh sửa phiên đã bắt đầu hoặc đã kết thúc");
     if (record.status !== expectedStatus || record.updatedAt.getTime() !== expectedUpdatedAt.getTime()) {
@@ -203,8 +204,7 @@ export const getTeacherSessionDetail = async (user, rawSessionId) => {
     where: { sessionId },
     _count: { _all: true },
   });
-  const summary = Object.fromEntries(RECORD_STATUSES.map((status) => [status, 0]));
-  for (const row of grouped) summary[row.status] = row._count._all;
+  const summary = createRecordStatusSummary(grouped);
 
   return {
     id: session.id,
@@ -257,12 +257,9 @@ export const reviewAttendanceRecord = async (user, rawRecordId, body = {}) => {
 
   const now = new Date();
   return prisma.$transaction(async (tx) => {
-    const record = await tx.attendanceRecord.findUnique({
-      where: { id: recordId },
-      include: { session: { include: { config: true } } },
-    });
+    const record = await tx.attendanceRecord.findUnique({ where: { id: recordId } });
     if (!record) throw notFound("Không tìm thấy record điểm danh");
-    const session = await getSessionManager(tx, user, record.sessionId);
+    const session = await getSessionForManager(tx, user, record.sessionId, { config: true });
     if (!session.config?.allowManualReview) throw conflict("MANUAL_REVIEW_DISABLED", "Phiên không cho phép giảng viên xử lý thủ công");
     if (record.status !== "REVIEW") throw conflict("RECORD_NOT_REVIEWABLE", "Chỉ record đang chờ review mới được xử lý");
 
@@ -322,7 +319,7 @@ export const manualCheckInAttendanceRecord = async (user, rawRecordId, body = {}
   return prisma.$transaction(async (tx) => {
     const record = await tx.attendanceRecord.findUnique({ where: { id: recordId } });
     if (!record) throw notFound("Không tìm thấy record điểm danh");
-    const session = await getSessionManager(tx, user, record.sessionId);
+    const session = await getSessionForManager(tx, user, record.sessionId);
     if (!["ACTIVE", "ENDED"].includes(session.status)) {
       throw conflict("SESSION_NOT_CHECKINABLE", "Phiên chưa bắt đầu hoặc đã hủy");
     }

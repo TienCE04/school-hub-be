@@ -3,6 +3,13 @@ import { getIO } from "../../realtime/gateway/index.js";
 import { SOCKET_EVENTS } from "../../realtime/events/index.js";
 import { createSocketPayload } from "../../realtime/events/payload.js";
 import { sendPushNotificationToUsers } from "../../shared/utils/fcm.js";
+import { toSessionConfigSnapshot, VIETNAM_TIME_ZONE } from "./attendance.service.shared.js";
+
+const vietnamTimeFormatter = new Intl.DateTimeFormat("vi-VN", {
+  timeZone: VIETNAM_TIME_ZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+});
 
 // Called only after the start transaction commits; failures do not undo a start.
 export const notifyAttendanceOpened = async (sessionId) => {
@@ -17,10 +24,9 @@ export const notifyAttendanceOpened = async (sessionId) => {
       },
     });
     if (!session || session.status !== "ACTIVE") return;
-    const format = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" });
     const content = [
       `${session.class.name} (${session.class.code})`, session.teacher.name,
-      `${format.format(session.startsAt)} – ${format.format(session.expiresAt)}`,
+      `${vietnamTimeFormatter.format(session.startsAt)} – ${vietnamTimeFormatter.format(session.expiresAt)}`,
       session.subject?.location,
     ].filter(Boolean).join(" · ");
     const payload = createSocketPayload("notification", "notification_received", {
@@ -67,10 +73,10 @@ export const notifyAttendanceSessionConfigChanged = async (sessionId) => {
     if (!session || !["DRAFT", "SCHEDULED"].includes(session.status) || !session.config) return false;
 
     const members = await prisma.classMember.findMany({
-      where: { classId: session.classId, status: "ACTIVE" },
-      select: { userId: true, user: { select: { role: true } } },
+      where: { classId: session.classId, status: "ACTIVE", user: { role: "STUDENT" } },
+      select: { userId: true },
     });
-    const recipients = members.filter(member => member.user.role === "STUDENT").map(member => member.userId);
+    const recipients = members.map((member) => member.userId);
     const config = session.config;
     const updatedAt = config.updatedAt.toISOString();
     const payload = createSocketPayload("attendance_config", "session_config_changed", {
@@ -87,23 +93,7 @@ export const notifyAttendanceSessionConfigChanged = async (sessionId) => {
       startsAt: session.startsAt?.toISOString() || null,
       expiresAt: session.expiresAt.toISOString(),
       updatedAt,
-      config: {
-        requireBle: config.requireBle,
-        requireFace: config.requireFace,
-        faceLivenessRequired: config.faceLivenessRequired,
-        allowLate: config.allowLate,
-        allowManualReview: config.allowManualReview,
-        allowOfflineAttempt: config.allowOfflineAttempt,
-        lateAfterMinutes: config.lateAfterMinutes,
-        maxAttemptSeconds: config.maxAttemptSeconds,
-        bleRssiThreshold: config.bleRssiThreshold,
-        bleMinScanCount: config.bleMinScanCount,
-        bleScanDurationSeconds: config.bleScanDurationSeconds,
-        durationMinutes: config.durationMinutes,
-        teacherReminderMinutes: config.teacherReminderMinutes,
-        faceSimilarityThreshold: config.faceSimilarityThreshold,
-        faceLivenessChallengeSeconds: config.faceLivenessChallengeSeconds,
-      },
+      config: toSessionConfigSnapshot(config),
     });
     await sendPushNotificationToUsers(recipients, payload);
     return true;

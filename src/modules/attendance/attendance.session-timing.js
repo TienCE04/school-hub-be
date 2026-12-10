@@ -1,21 +1,15 @@
-import { badRequest, parseDateTime } from "./attendance.service.shared.js";
+import { badRequest, formatVietnamDate, parseDateTime, VIETNAM_TIME_ZONE } from "./attendance.service.shared.js";
 import { getAttendanceWindow } from "./attendance.checkin-window.js";
 
-const TIME_ZONE = "Asia/Ho_Chi_Minh";
-
-const localDate = (value) => new Intl.DateTimeFormat("en-CA", {
-  timeZone: TIME_ZONE,
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-}).format(value);
-
-const localTime = (value) => new Intl.DateTimeFormat("en-GB", {
-  timeZone: TIME_ZONE,
+const localTimeFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: VIETNAM_TIME_ZONE,
   hour: "2-digit",
   minute: "2-digit",
   hourCycle: "h23",
-}).format(value);
+});
+
+const localDate = formatVietnamDate;
+const localTime = (value) => localTimeFormatter.format(value);
 
 const addWeeks = (dateText, weeks) => {
   const date = new Date(`${dateText}T12:00:00.000Z`);
