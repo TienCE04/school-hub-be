@@ -8,6 +8,10 @@ import { createSocketPayload } from "../../realtime/events/payload.js";
 import { sendPushNotification, sendPushNotificationToUsers } from "../../shared/utils/fcm.js";
 import { publishClassContent } from "./class-content-notifications.js";
 import { canDeletePost } from "./post-permissions.js";
+import {
+  cleanupUnreferencedCloudinaryAttachments,
+  normalizePostAttachments,
+} from "./post-attachment-cleanup.js";
 
 const getClassMember = (userId, classId) => prisma.classMember.findUnique({
   where: { userId_classId: { userId, classId } },
@@ -193,7 +197,21 @@ export const updatePost = async (postId, data, user) => {
     throw new Error("Only a teacher or admin can update an assignment");
   }
 
+  let removedAttachmentUrls = [];
+  if (data.attachments !== undefined) {
+    const normalizedAttachments = normalizePostAttachments(data.attachments);
+    updateData.attachments = normalizedAttachments;
+    const incomingUrls = new Set(normalizedAttachments.map((att) => att.url));
+    removedAttachmentUrls = (post.attachments || [])
+      .filter((att) => att?.url && !incomingUrls.has(att.url))
+      .map((att) => att.url);
+  }
+
   const updatedPost = await repo.updatePost(postId, updateData);
+
+  if (removedAttachmentUrls.length > 0) {
+    await cleanupUnreferencedCloudinaryAttachments(removedAttachmentUrls);
+  }
 
   await publishClassContent({ post: updatedPost, actor: user, action: "updated" });
 
@@ -209,7 +227,11 @@ export const deletePost = async (postId, user) => {
     throw new Error("Permission denied to delete this post");
   }
 
-  await repo.deletePost(postId);
+  const { deletedAttachmentUrls } = await repo.deletePost(postId);
+
+  if (deletedAttachmentUrls.length > 0) {
+    await cleanupUnreferencedCloudinaryAttachments(deletedAttachmentUrls);
+  }
 
   try {
     const io = getIO();

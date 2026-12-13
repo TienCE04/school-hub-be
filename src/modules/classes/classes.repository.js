@@ -53,10 +53,42 @@ export const createPost = (authorId, data) => {
 
 export const updatePost = (postId, data) => {
   const { attachments, ...postData } = data;
-  return prisma.post.update({
-    where: { id: postId },
-    data: postData,
-    include: { author: { select: publicUserSelect }, attachments: true, class: true },
+  if (attachments === undefined) {
+    return prisma.post.update({
+      where: { id: postId },
+      data: postData,
+      include: { author: { select: publicUserSelect }, attachments: true, class: true },
+    });
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const existingAttachments = await tx.attachment.findMany({
+      where: { postId },
+      select: { id: true, url: true },
+    });
+
+    const incomingUrls = new Set(attachments.map((att) => att.url));
+    const removedIds = existingAttachments
+      .filter((att) => !incomingUrls.has(att.url))
+      .map((att) => att.id);
+
+    if (removedIds.length > 0) {
+      await tx.attachment.deleteMany({ where: { id: { in: removedIds } } });
+    }
+
+    const existingUrls = new Set(existingAttachments.map((att) => att.url));
+    const attachmentsToCreate = attachments.filter((att) => !existingUrls.has(att.url));
+
+    return tx.post.update({
+      where: { id: postId },
+      data: {
+        ...postData,
+        ...(attachmentsToCreate.length > 0
+          ? { attachments: { create: attachmentsToCreate } }
+          : {}),
+      },
+      include: { author: { select: publicUserSelect }, attachments: true, class: true },
+    });
   });
 };
 
@@ -67,14 +99,25 @@ export const deletePost = (postId) => {
       select: { comments: { select: { id: true } }, submissions: { select: { id: true } } },
     });
     if (!post) throw new Error("Post not found");
-    await tx.attachment.deleteMany({ where: { OR: [
-      { postId },
-      { commentId: { in: post.comments.map(comment => comment.id) } },
-      { submissionId: { in: post.submissions.map(submission => submission.id) } },
-    ] } });
+    const attachmentWhere = {
+      OR: [
+        { postId },
+        { commentId: { in: post.comments.map(comment => comment.id) } },
+        { submissionId: { in: post.submissions.map(submission => submission.id) } },
+      ],
+    };
+    const attachments = await tx.attachment.findMany({
+      where: attachmentWhere,
+      select: { url: true },
+    });
+    await tx.attachment.deleteMany({ where: attachmentWhere });
     await tx.comment.deleteMany({ where: { postId } });
     await tx.submission.deleteMany({ where: { postId } });
-    return tx.post.delete({ where: { id: postId } });
+    const deletedPost = await tx.post.delete({ where: { id: postId } });
+    return {
+      deletedPost,
+      deletedAttachmentUrls: [...new Set(attachments.map((att) => att.url).filter(Boolean))],
+    };
   });
 };
 
