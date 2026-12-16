@@ -1,3 +1,4 @@
+import { uploadAttendanceEvidenceImage } from "../../config/cloudinary.js";
 import { badRequest } from "./attendance.checkin.shared.js";
 
 const MAX_IMAGE_BYTES = 256 * 1024;
@@ -18,4 +19,26 @@ export const decodeFaceEvidenceImage = (value) => {
     throw badRequest("evidenceImageBase64 must contain a valid JPEG image");
   }
   return image;
+};
+
+export const resolveFaceEvidenceStorage = async ({
+  evidenceImage,
+  attemptId,
+  useCloudinary = false,
+  uploadToCloudinary = uploadAttendanceEvidenceImage,
+}) => {
+  if (!evidenceImage) {
+    return { evidenceUrl: null, evidenceImage: null, evidenceMimeType: null };
+  }
+  if (!useCloudinary) {
+    return { evidenceUrl: null, evidenceImage, evidenceMimeType: "image/jpeg" };
+  }
+  const uploaded = await uploadToCloudinary(evidenceImage, {
+    publicId: `attempt-${attemptId}-${Date.now()}`,
+  });
+  return {
+    evidenceUrl: uploaded.url,
+    evidenceImage: null,
+    evidenceMimeType: "image/jpeg",
+  };
 };

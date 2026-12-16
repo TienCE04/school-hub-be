@@ -11,6 +11,7 @@ export {
   getTeacherSessionRecords, getTeacherSessionDetail, reviewAttendanceRecord,
   manualCheckInAttendanceRecord,
   updateAttendanceRecordStatus,
+  getAttendanceRecordEvidenceImage,
 } from "./attendance.teacher-records.service.js";
 export { getTeacherClassStudentStats, getTeacherStudentRecords } from "./attendance.teacher-stats.service.js";
 export {

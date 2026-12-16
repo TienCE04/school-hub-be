@@ -1,7 +1,7 @@
 import prisma from "../../config/prisma.js";
 import { assertClassManager, getTeacherSessionDisplayStatus } from "./attendance.service.shared.js";
 import {
-  addAuditLog, badRequest, conflict, createRecordStatusSummary, getSessionForManager,
+  addAuditLog, badRequest, conflict, createRecordStatusSummary, fail, getSessionForManager,
   getSessionManager, notFound, parseId, RECORD_STATUSES, toIso,
 } from "./attendance.checkin.shared.js";
 
@@ -58,6 +58,8 @@ export const getTeacherSessionRecords = async (user, rawSessionId, query = {}) =
                 status: true,
                 processedAt: true,
                 failureReason: true,
+                evidenceUrl: true,
+                evidenceMimeType: true,
               },
             },
           },
@@ -138,6 +140,9 @@ export const getTeacherSessionRecords = async (user, rawSessionId, query = {}) =
           status: faceVerification.status,
           processedAt: toIso(faceVerification.processedAt),
           failureReason: faceVerification.failureReason,
+          hasEvidenceImage: Boolean(faceVerification.evidenceUrl || faceVerification.evidenceMimeType),
+          evidenceImageUrl: faceVerification.evidenceUrl
+            || (faceVerification.evidenceMimeType ? `/api/attendance/records/${record.id}/evidence-image` : null),
         } : null,
       };
     }),
@@ -346,3 +351,63 @@ export const manualCheckInAttendanceRecord = async (user, rawRecordId, body = {}
       reviewedById: user.id, reviewedAt: toIso(now), reviewNote: note };
   });
 };
+
+export const createRecordEvidenceImageReader = ({ database = prisma } = {}) => async (user, rawRecordId) => {
+  const recordId = parseId(rawRecordId, "recordId");
+  const record = await database.attendanceRecord.findUnique({
+    where: { id: recordId },
+    select: { id: true, sessionId: true, studentId: true },
+  });
+  if (!record) throw notFound("Không tìm thấy bản ghi điểm danh");
+
+  if (user.role === "STUDENT") {
+    if (record.studentId !== user.id) {
+      throw fail(403, "FORBIDDEN", "Bạn không có quyền xem ảnh minh chứng này");
+    }
+  } else {
+    await getSessionForManager(database, user, record.sessionId);
+  }
+
+  const attempt = await database.attendanceAttempt.findFirst({
+    where: {
+      recordId: record.id,
+      faceVerification: {
+        is: {
+          OR: [
+            { evidenceUrl: { not: null } },
+            { evidenceImage: { not: null } },
+          ],
+        },
+      },
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: {
+      faceVerification: {
+        select: {
+          evidenceUrl: true,
+          evidenceImage: true,
+          evidenceMimeType: true,
+        },
+      },
+    },
+  });
+
+  const faceVerification = attempt?.faceVerification;
+  if (!faceVerification || (!faceVerification.evidenceUrl && !faceVerification.evidenceImage)) {
+    throw notFound("Không có ảnh minh chứng cho bản ghi điểm danh này");
+  }
+
+  const mimeType = faceVerification.evidenceMimeType || "image/jpeg";
+  if (faceVerification.evidenceUrl) {
+    return { type: "url", url: faceVerification.evidenceUrl, mimeType };
+  }
+  return {
+    type: "buffer",
+    image: Buffer.isBuffer(faceVerification.evidenceImage)
+      ? faceVerification.evidenceImage
+      : Buffer.from(faceVerification.evidenceImage),
+    mimeType,
+  };
+};
+
+export const getAttendanceRecordEvidenceImage = createRecordEvidenceImageReader();

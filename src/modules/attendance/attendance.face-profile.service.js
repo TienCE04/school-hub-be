@@ -11,66 +11,98 @@ import {
 export const getStudentSessionDetail = async (studentId, rawSessionId) => {
   const sessionId = parseId(rawSessionId, "sessionId");
   const now = new Date();
-  const session = await prisma.attendanceSession.findUnique({
-    where: { id: sessionId },
-    include: {
-      class: { select: { id: true, name: true, code: true } },
-      subject: { select: { id: true, title: true, subjectCode: true, location: true } },
-      teacher: { select: { id: true, name: true } },
-      config: true,
-      records: {
-        where: { studentId }, take: 1,
-        select: {
-          status: true, verificationStatus: true, checkedInAt: true, source: true,
-          reviewedAt: true, reviewNote: true,
-          _count: { select: { attempts: true } },
-          attempts: {
-            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-            take: 5,
-            select: { status: true, createdAt: true, errorCode: true, errorMessage: true },
+  const [session, remoteConfig] = await Promise.all([
+    prisma.attendanceSession.findUnique({
+      where: { id: sessionId },
+      select: {
+        id: true,
+        sessionCode: true,
+        classId: true,
+        attendanceDate: true,
+        startsAt: true,
+        expiresAt: true,
+        reminderAt: true,
+        status: true,
+        class: { select: { name: true, code: true } },
+        subject: { select: { title: true, subjectCode: true, location: true } },
+        teacher: { select: { name: true } },
+        config: {
+          select: {
+            requireFace: true,
+            faceLivenessRequired: true,
+            bleMinScanCount: true,
+            bleScanDurationSeconds: true,
           },
         },
-      },
-    },
-  });
-  if (!session) throw notFound("Không tìm thấy phiên điểm danh");
-
-  const [participant, classMember, faceProfile, remoteConfig] = await Promise.all([
-    prisma.attendanceSessionParticipant.findUnique({
-      where: { sessionId_studentId: { sessionId, studentId } },
-      select: { status: true },
-    }),
-    prisma.classMember.findUnique({
-      where: { userId_classId: { userId: studentId, classId: session.classId } },
-      select: { status: true },
-    }),
-    prisma.faceProfile.findUnique({
-      where: { userId: studentId },
-      select: {
-        status: true,
-        consentRevokedAt: true,
-        retentionExpiresAt: true,
-        samples: { where: { isActive: true }, select: { sampleType: true } },
+        participants: {
+          where: { studentId },
+          take: 1,
+          select: { status: true },
+        },
+        records: {
+          where: { studentId },
+          take: 1,
+          select: {
+            status: true,
+            verificationStatus: true,
+            checkedInAt: true,
+            source: true,
+            reviewedAt: true,
+            reviewNote: true,
+            _count: { select: { attempts: true } },
+            attempts: {
+              orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+              take: 5,
+              select: { status: true, createdAt: true, errorCode: true, errorMessage: true },
+            },
+          },
+        },
       },
     }),
     getAttendanceRemoteConfig(),
   ]);
-  const canView = participant?.status === "ACTIVE" || (
-    classMember?.status === "ACTIVE"
-    && ["DRAFT", "SCHEDULED"].includes(session.status)
+  if (!session) throw notFound("Không tìm thấy phiên điểm danh");
+
+  const participant = session.participants[0] || null;
+  const isUpcomingWindow = ["DRAFT", "SCHEDULED"].includes(session.status)
     && session.reminderAt > now
-    && session.reminderAt <= new Date(now.getTime() + 15 * 60_000)
-  );
+    && session.reminderAt <= new Date(now.getTime() + 15 * 60_000);
+  const record = session.records[0] || null;
+  const attendanceStatus = record?.status || "PENDING";
+  const needsClassMemberCheck = participant?.status !== "ACTIVE" && isUpcomingWindow;
+  const needsFaceProfileCheck = Boolean(session.config?.requireFace)
+    && ["DRAFT", "SCHEDULED", "ACTIVE"].includes(session.status)
+    && attendanceStatus === "PENDING";
+
+  const [classMember, faceProfile] = await Promise.all([
+    needsClassMemberCheck
+      ? prisma.classMember.findUnique({
+        where: { userId_classId: { userId: studentId, classId: session.classId } },
+        select: { status: true },
+      })
+      : null,
+    needsFaceProfileCheck
+      ? prisma.faceProfile.findUnique({
+        where: { userId: studentId },
+        select: {
+          status: true,
+          consentRevokedAt: true,
+          retentionExpiresAt: true,
+          samples: { where: { isActive: true }, select: { sampleType: true } },
+        },
+      })
+      : null,
+  ]);
+
+  const canView = participant?.status === "ACTIVE" || (classMember?.status === "ACTIVE" && isUpcomingWindow);
   if (!canView) throw notFound("Không tìm thấy phiên điểm danh");
 
-  const record = session.records[0] || null;
-  const faceReady = isFaceProfileUsable(faceProfile, now);
+  const faceReady = needsFaceProfileCheck ? isFaceProfileUsable(faceProfile, now) : true;
   return {
     sessionId: session.id,
     // The student must match this session when several teacher phones are advertising nearby.
     // sessionCode is an identifier only; the short-lived BLE token remains the secret.
     sessionCode: session.sessionCode,
-    classId: session.classId,
     className: session.class?.name || "",
     classCode: session.class?.code || "",
     subjectName: session.subject?.title || session.subject?.subjectCode || "Môn học",
@@ -78,10 +110,9 @@ export const getStudentSessionDetail = async (studentId, rawSessionId) => {
     attendanceDate: toIso(session.attendanceDate),
     startsAt: toIso(session.startsAt),
     expiresAt: toIso(session.expiresAt),
-    endedAt: toIso(session.endedAt),
     room: session.subject?.location || "",
     status: session.status,
-    attendanceStatus: record?.status || "PENDING",
+    attendanceStatus,
     verificationStatus: record?.verificationStatus || "NOT_STARTED",
     checkedInAt: toIso(record?.checkedInAt),
     source: record?.source ?? null,

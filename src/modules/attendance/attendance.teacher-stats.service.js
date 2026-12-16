@@ -59,16 +59,42 @@ export const getTeacherStudentRecords = async (user, rawClassId, rawStudentId) =
     select: {
       id: true, sessionId: true, status: true, verificationStatus: true, checkedInAt: true,
       session: { select: { attendanceDate: true, startsAt: true } },
+      attempts: {
+        where: {
+          faceVerification: {
+            is: {
+              OR: [
+                { evidenceUrl: { not: null } },
+                { evidenceMimeType: { not: null } },
+              ],
+            },
+          },
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 1,
+        select: {
+          faceVerification: {
+            select: { evidenceUrl: true, evidenceMimeType: true },
+          },
+        },
+      },
     },
     orderBy: [{ session: { attendanceDate: "desc" } }, { session: { startsAt: "desc" } }, { id: "desc" }],
   });
-  return { records: records.map((record) => ({
-    recordId: record.id,
-    sessionId: record.sessionId,
-    attendanceDate: toIso(record.session.attendanceDate),
-    startsAt: toIso(record.session.startsAt),
-    status: record.status,
-    verificationStatus: record.verificationStatus,
-    checkedInAt: toIso(record.checkedInAt),
-  })) };
+  return { records: records.map((record) => {
+    const faceVerification = record.attempts[0]?.faceVerification || null;
+    const hasEvidenceImage = Boolean(faceVerification?.evidenceUrl || faceVerification?.evidenceMimeType);
+    return {
+      recordId: record.id,
+      sessionId: record.sessionId,
+      attendanceDate: toIso(record.session.attendanceDate),
+      startsAt: toIso(record.session.startsAt),
+      status: record.status,
+      verificationStatus: record.verificationStatus,
+      checkedInAt: toIso(record.checkedInAt),
+      hasEvidenceImage,
+      evidenceImageUrl: faceVerification?.evidenceUrl
+        || (hasEvidenceImage ? `/api/attendance/records/${record.id}/evidence-image` : null),
+    };
+  }) };
 };

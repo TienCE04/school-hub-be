@@ -16,6 +16,7 @@ export const ATTENDANCE_REMOTE_CONFIG_KEYS = {
   faceRetentionDays: "attendance_face_retention_days",
   faceLivenessEnabled: "attendance_face_liveness_enabled",
   faceChallengeEnabled: "attendance_face_challenge_enabled",
+  faceEvidenceCloudinaryEnabled: "attendance_face_evidence_cloudinary_enabled",
 };
 
 const DEFAULT_CACHE_TTL_MS = 60_000;
@@ -59,6 +60,10 @@ export const getDefaultAttendanceRemoteConfig = () => ({
   faceRetentionDays: parseOptionalInt(process.env.ATTENDANCE_FACE_RETENTION_DAYS, 1, 3650, 365),
   faceLivenessEnabled: true,
   faceChallengeEnabled: true,
+  faceEvidenceCloudinaryEnabled: parseOptionalBoolean(
+    process.env.ATTENDANCE_FACE_EVIDENCE_CLOUDINARY_ENABLED,
+    false,
+  ),
 });
 
 export const parseAttendanceRemoteConfigValues = (rawValues = {}) => {
@@ -149,6 +154,10 @@ export const parseAttendanceRemoteConfigValues = (rawValues = {}) => {
     faceChallengeEnabled: parseOptionalBoolean(
       rawValues[ATTENDANCE_REMOTE_CONFIG_KEYS.faceChallengeEnabled],
       defaults.faceChallengeEnabled,
+    ),
+    faceEvidenceCloudinaryEnabled: parseOptionalBoolean(
+      rawValues[ATTENDANCE_REMOTE_CONFIG_KEYS.faceEvidenceCloudinaryEnabled],
+      defaults.faceEvidenceCloudinaryEnabled,
     ),
   };
 };

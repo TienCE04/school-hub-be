@@ -2,7 +2,7 @@ import prisma from "../../config/prisma.js";
 import { hashToken } from "../../shared/utils/hash.js";
 import { decryptFaceEmbedding } from "./face-embedding.crypto.js";
 import { isAttendanceLate } from "./attendance.checkin-window.js";
-import { decodeFaceEvidenceImage } from "./attendance.face-image.js";
+import { decodeFaceEvidenceImage, resolveFaceEvidenceStorage } from "./attendance.face-image.js";
 import { getFaceRetryLimits, getFaceRetryStep } from "./attendance.face-retry.js";
 import { getAttendanceRemoteConfig } from "./attendance.remote-config.js";
 import {
@@ -28,6 +28,7 @@ export const createFaceEvidenceService = ({
   database = prisma,
   decodeEmbedding = decryptFaceEmbedding,
   getRemoteConfig = getAttendanceRemoteConfig,
+  uploadToCloudinary,
 } = {}) =>
 async (studentId, rawAttemptId, body = {}) => {
   const attemptId = parseId(rawAttemptId, "attemptId");
@@ -263,6 +264,13 @@ async (studentId, rawAttemptId, body = {}) => {
       }
     }
 
+    const evidenceStorage = await resolveFaceEvidenceStorage({
+      evidenceImage,
+      attemptId,
+      useCloudinary: Boolean(remoteConfig?.faceEvidenceCloudinaryEnabled),
+      ...(uploadToCloudinary ? { uploadToCloudinary } : {}),
+    });
+
     const verificationData = {
       challengeType: completedChallengeType,
       challengeHash,
@@ -274,9 +282,9 @@ async (studentId, rawAttemptId, body = {}) => {
       livenessScore: null,
       qualityScore,
       status: resultStatus,
-      evidenceUrl: null,
-      evidenceImage,
-      evidenceMimeType: evidenceImage ? "image/jpeg" : null,
+      evidenceUrl: evidenceStorage.evidenceUrl,
+      evidenceImage: evidenceStorage.evidenceImage,
+      evidenceMimeType: evidenceStorage.evidenceMimeType,
       processedAt: now,
       failureReason: reasonCode,
     };
@@ -323,13 +331,18 @@ async (studentId, rawAttemptId, body = {}) => {
 
 export const submitFaceEvidence = createFaceEvidenceService();
 
-export const createFaceEvidenceImageService = ({ database = prisma } = {}) =>
+export const createFaceEvidenceImageService = ({
+  database = prisma,
+  getRemoteConfig = getAttendanceRemoteConfig,
+  uploadToCloudinary,
+} = {}) =>
 async (studentId, rawAttemptId, body = {}) => {
   const attemptId = parseId(rawAttemptId, "attemptId");
   const evidenceImage = decodeFaceEvidenceImage(body.evidenceImageBase64);
   if (!evidenceImage) {
     throw badRequest("evidenceImageBase64 is required");
   }
+  const remoteConfig = await getRemoteConfig();
 
   return database.$transaction(async (tx) => {
     const attempt = await getStudentAttempt(tx, studentId, attemptId);
@@ -337,16 +350,20 @@ async (studentId, rawAttemptId, body = {}) => {
     if (!faceVerification || !["VERIFIED", "REVIEW_REQUIRED", "FAILED"].includes(faceVerification.status)) {
       throw conflict("FACE_VERIFICATION_NOT_FINAL", "Chỉ có thể gửi ảnh minh chứng sau khi xác minh khuôn mặt hoàn tất");
     }
-    if (faceVerification.evidenceImage) {
+    if (faceVerification.evidenceImage || faceVerification.evidenceUrl) {
       return { attemptId, saved: true, idempotent: true };
     }
 
+    const evidenceStorage = await resolveFaceEvidenceStorage({
+      evidenceImage,
+      attemptId,
+      useCloudinary: Boolean(remoteConfig?.faceEvidenceCloudinaryEnabled),
+      ...(uploadToCloudinary ? { uploadToCloudinary } : {}),
+    });
+
     await tx.attendanceFaceVerification.update({
       where: { attemptId },
-      data: {
-        evidenceImage,
-        evidenceMimeType: "image/jpeg",
-      },
+      data: evidenceStorage,
     });
     return { attemptId, saved: true, idempotent: false };
   });

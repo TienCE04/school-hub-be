@@ -1,4 +1,5 @@
 import prisma from "../../config/prisma.js";
+import { deleteCloudinaryAttachment } from "../../config/cloudinary.js";
 import { addAuditLog } from "./attendance.checkin.shared.js";
 
 export const purgeExpiredFaceProfiles = async () => {
@@ -48,6 +49,18 @@ export const purgeExpiredAttendanceFaceEvidence = async () => {
   const attemptIds = attempts.map((attempt) => attempt.id);
   let clearedCount = 0;
   if (attemptIds.length > 0) {
+    const cloudinaryRows = await prisma.attendanceFaceVerification.findMany({
+      where: { attemptId: { in: attemptIds }, evidenceUrl: { not: null } },
+      select: { evidenceUrl: true },
+    });
+    for (const row of cloudinaryRows) {
+      try {
+        await deleteCloudinaryAttachment(row.evidenceUrl);
+      } catch (error) {
+        console.warn("Failed to delete expired attendance evidence on Cloudinary:", error?.message || error);
+      }
+    }
+
     const cleared = await prisma.attendanceFaceVerification.updateMany({
       where: {
         attemptId: { in: attemptIds },

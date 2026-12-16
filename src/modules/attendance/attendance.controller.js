@@ -145,6 +145,20 @@ export const getTeacherStudentRecords = handle(
   (req) => checkinService.getTeacherStudentRecords(req.user, req.params.classId, req.params.studentId),
 );
 
+export const getAttendanceRecordEvidenceImage = async (req, res) => {
+  try {
+    const result = await checkinService.getAttendanceRecordEvidenceImage(req.user, req.params.recordId);
+    if (result.type === "url") {
+      return res.redirect(302, result.url);
+    }
+    res.set("Content-Type", result.mimeType);
+    res.set("Cache-Control", "private, max-age=300");
+    return res.status(200).send(result.image);
+  } catch (error) {
+    return sendError(res, error);
+  }
+};
+
 const handleRecordStatusChange = (action) => handle(async (req) => {
   const result = await action(req.user, req.params.recordId, req.body);
   await notifyAttendanceStatusUpdated(result, req.user);

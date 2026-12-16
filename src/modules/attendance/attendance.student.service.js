@@ -19,16 +19,19 @@ export const getMyAttendanceSessions = async (studentId, query = {}) => {
     throw badRequest("from must be before or equal to to");
   }
 
-  const where = {
-    OR: [
-      { participants: { some: { studentId } } },
-      {
-        status: { in: ["DRAFT", "SCHEDULED"] },
-        reminderAt: { gt: now, lte: upcomingSessionWindowEnd },
-        class: { is: { members: { some: { userId: studentId, status: "ACTIVE" } } } },
-      },
-    ],
-  };
+  const includeUpcomingScheduled = !status || status === "DRAFT" || status === "SCHEDULED";
+  const where = includeUpcomingScheduled
+    ? {
+      OR: [
+        { participants: { some: { studentId } } },
+        {
+          status: { in: ["DRAFT", "SCHEDULED"] },
+          reminderAt: { gt: now, lte: upcomingSessionWindowEnd },
+          class: { is: { members: { some: { userId: studentId, status: "ACTIVE" } } } },
+        },
+      ],
+    }
+    : { participants: { some: { studentId } } };
 
   if (classId !== undefined) where.classId = classId;
   if (status) where.status = status;
@@ -40,13 +43,17 @@ export const getMyAttendanceSessions = async (studentId, query = {}) => {
 
   const sessions = await prisma.attendanceSession.findMany({
     where,
-    include: {
+    select: {
+      id: true,
+      attendanceDate: true,
+      startsAt: true,
+      expiresAt: true,
+      status: true,
       class: {
-        select: { id: true, name: true, code: true },
+        select: { name: true, code: true },
       },
       subject: {
         select: {
-          id: true,
           title: true,
           subjectCode: true,
           classCode: true,
@@ -54,7 +61,7 @@ export const getMyAttendanceSessions = async (studentId, query = {}) => {
         },
       },
       teacher: {
-        select: { id: true, name: true },
+        select: { name: true },
       },
       records: {
         where: { studentId },

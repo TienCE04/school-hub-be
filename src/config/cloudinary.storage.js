@@ -51,6 +51,32 @@ export function createCloudinaryStorage(cloudinary) {
   };
 }
 
+const MANAGED_CLOUDINARY_FOLDERS = [
+  "school-hub-attachments/",
+  "school-hub-attendance-evidence/",
+];
+
+export function createCloudinaryBufferUploader(cloudinary, { folder = "school-hub-attendance-evidence" } = {}) {
+  return (buffer, { publicId } = {}) => new Promise((resolve, reject) => {
+    const uploadStream = cloudinary.uploader.upload_stream({
+      folder,
+      resource_type: "image",
+      format: "jpg",
+      ...(publicId ? { public_id: publicId } : {}),
+    }, (error, result) => {
+      if (error) return reject(error);
+      if (!result?.secure_url) {
+        return reject(new Error("Cloudinary upload returned no secure_url"));
+      }
+      resolve({
+        url: result.secure_url,
+        publicId: result.public_id || null,
+      });
+    });
+    uploadStream.end(buffer);
+  });
+}
+
 export function cloudinaryAttachmentFromUrl(rawUrl, cloudName) {
   if (!cloudName || typeof rawUrl !== "string") return null;
 
@@ -67,7 +93,9 @@ export function cloudinaryAttachmentFromUrl(rawUrl, cloudName) {
 
     if (/^v\d+$/.test(path[0])) path.shift();
     let publicId = path.join("/");
-    if (!publicId.startsWith("school-hub-attachments/") || publicId.includes("..")) return null;
+    if (!MANAGED_CLOUDINARY_FOLDERS.some((prefix) => publicId.startsWith(prefix)) || publicId.includes("..")) {
+      return null;
+    }
 
     // Cloudinary includes the delivery extension in image/video URLs, but raw
     // assets include it in the public ID used by the destroy API.

@@ -12,6 +12,7 @@ import {
 import { normalizeSessionConfig } from "../src/modules/attendance/attendance.session-config.js";
 import { getFaceRetryLimits, getFaceRetryStep } from "../src/modules/attendance/attendance.face-retry.js";
 import { createFaceEvidenceImageService } from "../src/modules/attendance/attendance.face-checkin.service.js";
+import { createRecordEvidenceImageReader } from "../src/modules/attendance/attendance.teacher-records.service.js";
 
 test("parseAttendanceRemoteConfigValues parses valid Firebase string values and falls back on invalid ones", () => {
   const parsed = parseAttendanceRemoteConfigValues({
@@ -151,4 +152,102 @@ test("attendance_face_manual_max_attempts and attendance_face_challenge_enabled 
   assert.equal(getFaceRetryStep(1, manualLimits), "RETRY_FACE");
   assert.equal(getFaceRetryStep(2, manualLimits), "MANUAL_FACE_FINAL");
   assert.equal(getFaceRetryStep(3, manualLimits), null);
+});
+
+test("attendance_face_evidence_cloudinary_enabled defaults to false and uploads to Cloudinary when enabled", async () => {
+  assert.equal(parseAttendanceRemoteConfigValues({}).faceEvidenceCloudinaryEnabled, false);
+  assert.equal(
+    parseAttendanceRemoteConfigValues({
+      [ATTENDANCE_REMOTE_CONFIG_KEYS.faceEvidenceCloudinaryEnabled]: "true",
+    }).faceEvidenceCloudinaryEnabled,
+    true,
+  );
+
+  const validJpegBase64 = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0xff, 0xd9]).toString("base64");
+  const verification = { status: "VERIFIED", evidenceImage: null, evidenceUrl: null, evidenceMimeType: null };
+  const tx = {
+    $queryRaw: async () => [],
+    attendanceAttempt: {
+      findUnique: async ({ select }) => (select
+        ? { record: { studentId: 3, sessionId: 1 } }
+        : { id: 4, record: { studentId: 3, sessionId: 1, session: { config: {}, device: null } }, faceVerification: verification }),
+    },
+    attendanceFaceVerification: {
+      update: async ({ data }) => {
+        Object.assign(verification, data);
+        return verification;
+      },
+    },
+  };
+  let uploadCalls = 0;
+  const upload = createFaceEvidenceImageService({
+    database: { $transaction: (fn) => fn(tx) },
+    getRemoteConfig: async () => ({ faceEvidenceCloudinaryEnabled: true }),
+    uploadToCloudinary: async (buffer, opts) => {
+      uploadCalls += 1;
+      assert.ok(Buffer.isBuffer(buffer));
+      assert.match(opts.publicId, /^attempt-4-/);
+      return { url: "https://res.cloudinary.com/demo/image/upload/v1/school-hub-attendance-evidence/attempt-4.jpg" };
+    },
+  });
+
+  const first = await upload(3, 4, { evidenceImageBase64: validJpegBase64 });
+  assert.deepEqual(first, { attemptId: 4, saved: true, idempotent: false });
+  assert.equal(uploadCalls, 1);
+  assert.equal(verification.evidenceImage, null);
+  assert.equal(
+    verification.evidenceUrl,
+    "https://res.cloudinary.com/demo/image/upload/v1/school-hub-attendance-evidence/attempt-4.jpg",
+  );
+  assert.equal(verification.evidenceMimeType, "image/jpeg");
+
+  const second = await upload(3, 4, { evidenceImageBase64: validJpegBase64 });
+  assert.deepEqual(second, { attemptId: 4, saved: true, idempotent: true });
+  assert.equal(uploadCalls, 1);
+});
+
+test("createRecordEvidenceImageReader serves Cloudinary URL or DB buffer and enforces permissions", async () => {
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x02, 0xff, 0xd9]);
+  const makeDb = (faceVerification) => ({
+    attendanceRecord: {
+      findUnique: async () => ({ id: 10, sessionId: 2, studentId: 3 }),
+    },
+    attendanceSession: {
+      findUnique: async () => ({ id: 2, classId: 5, teacherId: 9, class: { teacherId: 9 } }),
+    },
+    classMember: {
+      findFirst: async () => ({ id: 1 }),
+    },
+    attendanceAttempt: {
+      findFirst: async () => (faceVerification ? { faceVerification } : null),
+    },
+  });
+
+  const cloudinaryReader = createRecordEvidenceImageReader({
+    database: makeDb({
+      evidenceUrl: "https://res.cloudinary.com/demo/image/upload/v1/school-hub-attendance-evidence/attempt-4.jpg",
+      evidenceImage: null,
+      evidenceMimeType: "image/jpeg",
+    }),
+  });
+  const urlResult = await cloudinaryReader({ id: 9, role: "TEACHER" }, 10);
+  assert.equal(urlResult.type, "url");
+  assert.equal(urlResult.url, "https://res.cloudinary.com/demo/image/upload/v1/school-hub-attendance-evidence/attempt-4.jpg");
+
+  const dbReader = createRecordEvidenceImageReader({
+    database: makeDb({
+      evidenceUrl: null,
+      evidenceImage: jpeg,
+      evidenceMimeType: "image/jpeg",
+    }),
+  });
+  const bufResult = await dbReader({ id: 3, role: "STUDENT" }, 10);
+  assert.equal(bufResult.type, "buffer");
+  assert.deepEqual(bufResult.image, jpeg);
+  assert.equal(bufResult.mimeType, "image/jpeg");
+
+  await assert.rejects(dbReader({ id: 99, role: "STUDENT" }, 10), { statusCode: 403 });
+
+  const emptyReader = createRecordEvidenceImageReader({ database: makeDb(null) });
+  await assert.rejects(emptyReader({ id: 9, role: "TEACHER" }, 10), { statusCode: 404 });
 });
