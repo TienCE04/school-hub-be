@@ -139,8 +139,8 @@ export const getSubjectsBySemester = (semesterId) => {
   });
 };
 
-export const updateSubject = async (id, data) => {
-  return prisma.$transaction(async (tx) => {
+export const createSubjectUpdater = ({ database = prisma } = {}) => async (id, data) => {
+  return database.$transaction(async (tx) => {
     await lockSubjectSchedule(tx);
     const current = await tx.subject.findUnique({
       where: { id },
@@ -210,12 +210,17 @@ export const updateSubject = async (id, data) => {
           data: studentIds.map((userId) => ({ subjectId: id, userId })),
           skipDuplicates: true,
         });
+        if (updated.classId) {
+          await addScheduleClassMembers(tx, updated.classId, studentIds);
+        }
       }
     }
 
     return updated;
   }, { maxWait: 10_000, timeout: 30_000 });
 };
+
+export const updateSubject = createSubjectUpdater();
 
 export const deleteSubject = (id) => {
   return prisma.subject.delete({ where: { id } });
