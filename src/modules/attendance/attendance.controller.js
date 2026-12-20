@@ -100,6 +100,10 @@ export const enrollFaceProfile = handle(
   (req) => checkinService.enrollFaceProfile(req.user.id, req.body),
   idempotentStatus,
 );
+export const reenrollFaceProfile = handle(
+  (req) => checkinService.reenrollFaceProfile(req.user.id, req.body),
+  idempotentStatus,
+);
 export const revokeFaceConsent = handle((req) => checkinService.revokeFaceConsent(req.user.id));
 
 export const createStudentAttendanceAttempt = handle(async (req) => {

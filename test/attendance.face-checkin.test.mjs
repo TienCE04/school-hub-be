@@ -44,8 +44,15 @@ const fixture = ({ allowManualReview = false, late = false, crossesBoundary = fa
       findFirst: async ({ where }) => [...challenges].reverse().find(c =>
         Object.entries(where).every(([key, value]) => {
           if (key === "expiresAt") return c.expiresAt > value.gt;
+          if (key === "consumedAt" && value?.not === null) return c.consumedAt != null;
           return c[key] === value;
         })) ?? null,
+      update: async ({ where, data }) => {
+        const challenge = challenges.find(c => c.id === where.id);
+        assert.ok(challenge, "the verification snapshot must refer to an existing challenge");
+        Object.assign(challenge, structuredClone(data));
+        return challenge;
+      },
       updateMany: async ({ where, data }) => {
         const challenge = challenges.find(c => c.id === where.id && !c.consumedAt && c.expiresAt > where.expiresAt.gt);
         if (!challenge) return { count: 0 };
@@ -198,4 +205,50 @@ test("invalid and oversized images are rejected before consuming a face challeng
   }
   assert.equal(f.challenges.filter(challenge => challenge.consumedAt).length, 0);
   assert.equal(f.verification, null);
+});
+
+
+test("each capture retains the actual decision threshold when session configuration changes", async () => {
+  const f = fixture();
+  const first = await f.capture();
+  assert.equal(first.faceMetrics.similarityThreshold, 0.8);
+  assert.equal(first.faceMetrics.similarityScore, 0);
+  assert.equal(first.faceMetrics.qualityScore, 0.9);
+  assert.equal(first.faceMetrics.captureNumber, 1);
+  assert.equal(first.faceMetrics.livenessRequired, true);
+  assert.equal(first.faceMetrics.livenessPassed, true);
+  assert.equal(first.faceMetrics.status, "NOT_MATCHED");
+  assert.ok(first.faceMetrics.processedAt);
+
+  f.record.session.config.faceSimilarityThreshold = 0.95;
+  const second = await f.capture(matched);
+  assert.equal(second.faceMetrics.similarityThreshold, 0.95);
+  assert.equal(second.faceMetrics.similarityScore, 1);
+  assert.equal(second.faceMetrics.captureNumber, 2);
+  assert.equal(second.faceMetrics.status, "VERIFIED");
+  assert.equal(f.challenges[0].verificationMetrics.similarityThreshold, 0.8);
+  assert.equal(f.challenges[1].verificationMetrics.similarityThreshold, 0.95);
+});
+
+test("replayed capture submissions return the recorded metrics without recording another capture", async () => {
+  const f = fixture();
+  const request = f.request();
+  const original = await f.submit(request);
+  const replay = await f.submit(request);
+  assert.deepEqual(replay.faceMetrics, original.faceMetrics);
+  assert.equal(f.challenges.filter(c => c.verificationMetrics).length, 1);
+
+  const verified = await f.capture(matched);
+  f.record.session.config.faceSimilarityThreshold = 0.99;
+  const finalReplay = await f.submit({ ...f.request(matched), qualityScore: 0.1 });
+  assert.deepEqual(finalReplay.faceMetrics, verified.faceMetrics);
+  assert.equal(f.challenges.filter(c => c.verificationMetrics).length, 2);
+});
+
+test("capture-only metrics distinguish a disabled liveness check from a failed check", async () => {
+  const f = fixture({ captureOnly: true });
+  const result = await f.capture(matched);
+  assert.equal(result.faceMetrics.livenessRequired, false);
+  assert.equal(result.faceMetrics.livenessPassed, null);
+  assert.equal(result.faceMetrics.status, "VERIFIED");
 });

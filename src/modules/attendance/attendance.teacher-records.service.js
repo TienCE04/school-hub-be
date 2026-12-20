@@ -1,4 +1,5 @@
 import prisma from "../../config/prisma.js";
+import { getRecordFaceHistories, legacyFaceMetrics } from "./attendance.face-metrics.js";
 import { assertClassManager, getTeacherSessionDisplayStatus } from "./attendance.service.shared.js";
 import {
   addAuditLog, badRequest, conflict, createRecordStatusSummary, fail, getSessionForManager,
@@ -35,6 +36,7 @@ export const getTeacherSessionRecords = async (user, rawSessionId, query = {}) =
           orderBy: { createdAt: "desc" },
           take: 1,
           select: {
+            id: true,
             bleEvidence: {
               select: {
                 rssiMin: true,
@@ -80,6 +82,7 @@ export const getTeacherSessionRecords = async (user, rawSessionId, query = {}) =
     : [];
   const snapshots = new Map(participantRows.map((participant) => [participant.studentId, participant]));
   const summary = createRecordStatusSummary(grouped);
+  const faceHistories = await getRecordFaceHistories(prisma, records.map((record) => record.id));
 
   return {
     session: {
@@ -105,9 +108,12 @@ export const getTeacherSessionRecords = async (user, rawSessionId, query = {}) =
       const attempt = record.attempts[0] || null;
       const bleEvidence = attempt?.bleEvidence || null;
       const faceVerification = attempt?.faceVerification || null;
+      const history = faceHistories.get(record.id) || [];
+      const legacy = legacyFaceMetrics(attempt);
       return {
         id: record.id,
         recordId: record.id,
+        faceVerificationHistory: history.length ? history : legacy ? [legacy] : [],
         studentId: record.studentId,
         studentName: snapshot?.studentNameSnapshot || record.student.name || "",
         studentCode: snapshot?.studentCodeSnapshot || record.student.studentCode || "",

@@ -1,4 +1,5 @@
 import prisma from "../../config/prisma.js";
+import { getRecordFaceHistories, legacyFaceMetrics } from "./attendance.face-metrics.js";
 import { encryptFaceEmbedding } from "./face-embedding.crypto.js";
 import { getAttendanceRemoteConfig } from "./attendance.remote-config.js";
 import {
@@ -43,6 +44,7 @@ export const getStudentSessionDetail = async (studentId, rawSessionId) => {
           where: { studentId },
           take: 1,
           select: {
+            id: true,
             status: true,
             verificationStatus: true,
             checkedInAt: true,
@@ -98,7 +100,30 @@ export const getStudentSessionDetail = async (studentId, rawSessionId) => {
   if (!canView) throw notFound("Không tìm thấy phiên điểm danh");
 
   const faceReady = needsFaceProfileCheck ? isFaceProfileUsable(faceProfile, now) : true;
+  const [histories, evidence, latestFaceAttempt] = await Promise.all([
+    getRecordFaceHistories(prisma, record ? [record.id] : []),
+    record ? prisma.attendanceAttempt.findFirst({
+      where: { recordId: record.id, faceVerification: { is: { OR: [
+        { evidenceUrl: { not: null } }, { evidenceMimeType: { not: null } },
+      ] } } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { id: true },
+    }) : null,
+    record ? prisma.attendanceAttempt.findFirst({
+      where: { recordId: record.id, faceVerification: { is: { processedAt: { not: null } } } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { id: true, faceVerification: { select: {
+        processedAt: true, similarityScore: true, qualityScore: true,
+        challengeType: true, status: true, failureReason: true,
+      } } },
+    }) : null,
+  ]);
+  const history = histories.get(record?.id) || [];
+  const legacy = legacyFaceMetrics(latestFaceAttempt);
   return {
+    faceVerificationHistory: history.length ? history : legacy ? [legacy] : [],
+    hasEvidenceImage: Boolean(evidence),
+    evidenceImageUrl: evidence ? `/api/attendance/records/${record.id}/evidence-image` : null,
     sessionId: session.id,
     // The student must match this session when several teacher phones are advertising nearby.
     // sessionCode is an identifier only; the short-lived BLE token remains the secret.
@@ -203,7 +228,13 @@ export const recordFaceConsent = async (studentId, body = {}) => {
   };
 };
 
-export const enrollFaceProfile = async (studentId, body = {}) => {
+const saveFaceEnrollment = async (studentId, body = {}, replaceExisting = false) => {
+  const consentVersion = replaceExisting ? String(body.consentVersion || "").trim() : null;
+  if (replaceExisting && (!consentVersion || consentVersion.length > 40
+      || !Array.isArray(body.purposes) || body.purposes.length !== 1
+      || body.purposes[0] !== "ATTENDANCE_FACE_VERIFICATION")) {
+    throw badRequest("Re-enrollment requires consentVersion and ATTENDANCE_FACE_VERIFICATION consent");
+  }
   const samples = body.samples;
   if (!Array.isArray(samples) || samples.length < 1 || samples.length > 4) {
     throw badRequest("samples must contain one profile avatar or three required poses and at most one EXTRA sample");
@@ -275,7 +306,10 @@ export const enrollFaceProfile = async (studentId, body = {}) => {
       where: { userId: studentId },
       include: { samples: { where: { isActive: true }, select: { id: true, sampleType: true } } },
     });
-    if (current?.status === "ACTIVE"
+    if (replaceExisting && (!current || current.status !== "ACTIVE" || current.consentRevokedAt)) {
+      throw conflict("FACE_PROFILE_CHANGED", "Hồ sơ khuôn mặt đã thay đổi; vui lòng tải lại hồ sơ trước khi đăng ký");
+    }
+    if (!replaceExisting && current?.status === "ACTIVE"
         && current.modelName === modelName
         && current.modelVersion === modelVersion
         && current.samples.length === normalized.length
@@ -287,24 +321,37 @@ export const enrollFaceProfile = async (studentId, body = {}) => {
         idempotent: true,
       };
     }
-    if (!current || current.status !== "PENDING" || !current.consentAt || current.consentRevokedAt) {
+    if (!replaceExisting && (!current || current.status !== "PENDING" || !current.consentAt || current.consentRevokedAt)) {
       throw conflict("FACE_CONSENT_REQUIRED", "Cần ghi nhận đồng ý trước khi đăng ký khuôn mặt");
     }
     const encryptedSamples = normalized.map((sample) => ({
       ...sample,
       encryptedEmbedding: encryptFaceEmbedding(sample.vector),
     }));
-    const updated = await tx.faceProfile.update({
-      where: { id: current.id },
-      data: {
-        status: "ACTIVE",
-        modelName,
-        modelVersion,
-        enrolledAt: now,
-        retentionExpiresAt,
-        revokedReason: null,
-      },
-    });
+    const profileData = {
+      status: "ACTIVE",
+      modelName,
+      modelVersion,
+      enrolledAt: now,
+      retentionExpiresAt,
+      revokedReason: null,
+      ...(replaceExisting ? { consentAt: now, consentVersion, consentRevokedAt: null } : {}),
+    };
+    let updated;
+    if (replaceExisting) {
+      // Preserve the old profile until the new samples are valid. A concurrent revoke,
+      // expiry or replacement must not be overwritten by this request.
+      const changed = await tx.faceProfile.updateMany({
+        where: { id: current.id, status: "ACTIVE", consentRevokedAt: null, updatedAt: current.updatedAt },
+        data: { ...profileData, updatedAt: new Date(Math.max(now.getTime(), current.updatedAt.getTime() + 1)) },
+      });
+      if (changed.count !== 1) {
+        throw conflict("FACE_PROFILE_CHANGED", "Hồ sơ khuôn mặt đã thay đổi; vui lòng tải lại và thử lại");
+      }
+      updated = await tx.faceProfile.findUnique({ where: { id: current.id } });
+    } else {
+      updated = await tx.faceProfile.update({ where: { id: current.id }, data: profileData });
+    }
     await tx.faceEmbeddingSample.deleteMany({ where: { profileId: current.id } });
     await tx.faceEmbeddingSample.createMany({
       data: encryptedSamples.map((sample) => ({
@@ -329,7 +376,12 @@ export const enrollFaceProfile = async (studentId, body = {}) => {
       entityType: "FaceProfile",
       entityId: current.id,
       metadata: {
-        stage: "ENROLLED",
+        stage: replaceExisting ? "REENROLLED" : "ENROLLED",
+        ...(replaceExisting ? {
+          consentVersion,
+          purposes: body.purposes,
+          previousSampleCount: current.samples.length,
+        } : {}),
         sampleCount: encryptedSamples.length,
         enrollmentMethod,
         modelName,
@@ -358,6 +410,10 @@ export const enrollFaceProfile = async (studentId, body = {}) => {
     idempotent: enrollment.idempotent,
   };
 };
+
+// Reuse the same sample validation, encryption and retention rules for both flows.
+export const enrollFaceProfile = (studentId, body = {}) => saveFaceEnrollment(studentId, body);
+export const reenrollFaceProfile = (studentId, body = {}) => saveFaceEnrollment(studentId, body, true);
 
 export const revokeFaceConsent = async (studentId) => {
   const now = new Date();

@@ -16,6 +16,7 @@ router.get("/my/sessions/:sessionId", authorize(["STUDENT"]), controller.getMySe
 router.get("/my/face-profile", authorize(["STUDENT"]), controller.getMyFaceProfile);
 router.post("/my/face-profile/consent", authorize(["STUDENT"]), controller.recordFaceConsent);
 router.post("/my/face-profile/enrollment", authorize(["STUDENT"]), controller.enrollFaceProfile);
+router.post("/my/face-profile/re-enrollment", authorize(["STUDENT"]), controller.reenrollFaceProfile);
 router.delete("/my/face-profile/consent", authorize(["STUDENT"]), controller.revokeFaceConsent);
 router.post("/sessions/:sessionId/attempts", authorize(["STUDENT"]), controller.createStudentAttendanceAttempt);
 router.post("/sessions/:sessionId/my/relay-beacon", authorize(["STUDENT"]), controller.createStudentRelayBeacon);

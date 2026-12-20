@@ -1,6 +1,6 @@
 // Backward-compatible attendance service entry point.
 export {
-  getStudentSessionDetail, recordFaceConsent, enrollFaceProfile, revokeFaceConsent,
+  getStudentSessionDetail, recordFaceConsent, enrollFaceProfile, reenrollFaceProfile, revokeFaceConsent,
 } from "./attendance.face-profile.service.js";
 export {
   createStudentAttendanceAttempt, cancelStudentAttendanceAttempt,

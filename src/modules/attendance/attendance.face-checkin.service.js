@@ -3,6 +3,7 @@ import { hashToken } from "../../shared/utils/hash.js";
 import { decryptFaceEmbedding } from "./face-embedding.crypto.js";
 import { isAttendanceLate } from "./attendance.checkin-window.js";
 import { decodeFaceEvidenceImage, resolveFaceEvidenceStorage } from "./attendance.face-image.js";
+import { readFaceMetrics } from "./attendance.face-metrics.js";
 import { getFaceRetryLimits, getFaceRetryStep } from "./attendance.face-retry.js";
 import { getAttendanceRemoteConfig } from "./attendance.remote-config.js";
 import {
@@ -11,7 +12,8 @@ import {
   issueFaceChallenge, normalizeEmbedding, parseId, toIso,
 } from "./attendance.checkin.shared.js";
 
-const pendingFaceResult = (attemptId, completedCaptures, faceChallenge, retryLimits) => ({
+const pendingFaceResult = (attemptId, completedCaptures, faceChallenge, retryLimits, faceMetrics = null) => ({
+  faceMetrics,
   attemptId,
   attemptStatus: "VERIFYING",
   attendanceStatus: "PENDING",
@@ -83,6 +85,11 @@ async (studentId, rawAttemptId, body = {}) => {
         checkedInAt: toIso(record.checkedInAt),
         reasonCode: faceVerification.failureReason || null,
         nextStep: "VIEW_RESULT",
+        faceMetrics: readFaceMetrics((await tx.attendanceSessionChallenge.findFirst({
+          where: { attemptId, type: "FACE_CHALLENGE", consumedAt: { not: null } },
+          orderBy: [{ consumedAt: "desc" }, { id: "desc" }],
+          select: { verificationMetrics: true },
+        }))?.verificationMetrics),
       };
     }
     if (attempt.status === "VERIFIED" || attempt.status === "PENDING_REVIEW") {
@@ -160,7 +167,7 @@ async (studentId, rawAttemptId, body = {}) => {
       if (!outstanding) throw fail(422, "FACE_CHALLENGE_INVALID", "Face challenge đã hết hạn");
       return pendingFaceResult(attemptId, completedCaptures, {
         type: outstanding.faceAction, nonce: outstanding.nonce, expiresAt: toIso(outstanding.expiresAt),
-      }, retryLimits);
+      }, retryLimits, readFaceMetrics(challenge.verificationMetrics));
     }
     if (challenge.expiresAt <= now) throw fail(422, "FACE_CHALLENGE_INVALID", "Face challenge đã hết hạn");
     if (completedCaptures >= retryLimits.maxCaptures) throw conflict("FACE_RETRIES_EXHAUSTED", "Đã hết lượt xác minh khuôn mặt");
@@ -184,6 +191,19 @@ async (studentId, rawAttemptId, body = {}) => {
       data: { consumedAt: now },
     });
     if (consumed.count !== 1) throw conflict("FACE_CHALLENGE_USED", "Face challenge đã được sử dụng");
+
+    const saveMetrics = async (similarityScore, status, reasonCode) => {
+      const metrics = {
+        attemptId, captureNumber: completedCaptures + 1, processedAt: toIso(now),
+        similarityScore, similarityThreshold: threshold, qualityScore,
+        livenessRequired, livenessPassed: isCaptureMode ? null : livenessPassed,
+        challengeType: completedChallengeType, status, reasonCode,
+      };
+      await tx.attendanceSessionChallenge.update({
+        where: { id: challenge.id }, data: { verificationMetrics: metrics },
+      });
+      return metrics;
+    };
 
     let similarityScore = null;
     let resultStatus;
@@ -247,7 +267,8 @@ async (studentId, rawAttemptId, body = {}) => {
           nextRetryStep === "RETRY_FACE_ROUND" ? null : completedChallengeType,
           faceChallengeTtlSeconds,
         );
-        return pendingFaceResult(attemptId, completedCaptures + 1, nextChallenge, retryLimits);
+        const faceMetrics = await saveMetrics(similarityScore, "NOT_MATCHED", "FACE_NOT_MATCHED");
+        return pendingFaceResult(attemptId, completedCaptures + 1, nextChallenge, retryLimits, faceMetrics);
       } else if (session.config?.allowManualReview) {
         resultStatus = "REVIEW_REQUIRED";
         attemptStatus = "PENDING_REVIEW";
@@ -264,6 +285,7 @@ async (studentId, rawAttemptId, body = {}) => {
       }
     }
 
+    const faceMetrics = await saveMetrics(similarityScore, resultStatus, reasonCode);
     const evidenceStorage = await resolveFaceEvidenceStorage({
       evidenceImage,
       attemptId,
@@ -325,6 +347,7 @@ async (studentId, rawAttemptId, body = {}) => {
       checkedInAt: toIso(checkedInAt),
       reasonCode,
       nextStep: "VIEW_RESULT",
+      faceMetrics,
     };
   });
 };
