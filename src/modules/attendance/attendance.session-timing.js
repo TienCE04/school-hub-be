@@ -71,6 +71,16 @@ export const resolveSessionTiming = (startMode, rawStartsAt, durationMinutes, su
       if (!selectedLesson) {
         throw badRequest("Buổi học đã chọn không nằm trong lịch sắp tới của học kỳ");
       }
+      const { onTimeEndsAt, expiresAt: manualWindowEnd } = getAttendanceWindow(selectedLesson.startsAt, {
+        ...lateConfig,
+        durationMinutes,
+      });
+      if (onTimeEndsAt > selectedLesson.endsAt) {
+        throw badRequest("Thời lượng điểm danh phải kết thúc trong buổi học đã chọn");
+      }
+      if (manualWindowEnd > selectedLesson.endsAt) {
+        throw badRequest("Thời gian cho phép điểm danh muộn phải kết thúc trong buổi học đã chọn");
+      }
     }
     return { startsAt, expiresAt: semesterEnd };
   }
@@ -85,6 +95,9 @@ export const resolveSessionTiming = (startMode, rawStartsAt, durationMinutes, su
   const { onTimeEndsAt, expiresAt } = getAttendanceWindow(startsAt, { ...lateConfig, durationMinutes });
   if (onTimeEndsAt > lessonWindow.endsAt) {
     throw badRequest("Thời lượng điểm danh phải kết thúc trong buổi học đã chọn");
+  }
+  if (expiresAt > lessonWindow.endsAt) {
+    throw badRequest("Thời gian cho phép điểm danh muộn phải kết thúc trong buổi học đã chọn");
   }
   return { startsAt, expiresAt };
 };

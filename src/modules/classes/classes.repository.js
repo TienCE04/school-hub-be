@@ -492,6 +492,43 @@ export const findClassesByUserId = (userId, semesterId) => {
   });
 };
 
+export const countPendingAttendanceReviewsByClassIds = async (classIds) => {
+  if (!Array.isArray(classIds) || classIds.length === 0) return new Map();
+
+  const sessionsWithReviews = await prisma.attendanceSession.findMany({
+    where: {
+      classId: { in: classIds },
+      status: { in: ["ACTIVE", "ENDED"] },
+      records: { some: { status: "REVIEW" } },
+    },
+    select: { id: true, classId: true },
+  });
+  if (sessionsWithReviews.length === 0) return new Map();
+
+  const classIdBySessionId = new Map(
+    sessionsWithReviews.map((session) => [session.id, session.classId]),
+  );
+  const grouped = await prisma.attendanceRecord.groupBy({
+    by: ["sessionId"],
+    where: {
+      sessionId: { in: sessionsWithReviews.map((session) => session.id) },
+      status: "REVIEW",
+    },
+    _count: { _all: true },
+  });
+
+  const reviewCountByClassId = new Map();
+  for (const row of grouped) {
+    const classId = classIdBySessionId.get(row.sessionId);
+    if (classId == null) continue;
+    reviewCountByClassId.set(
+      classId,
+      (reviewCountByClassId.get(classId) || 0) + (row._count?._all || 0),
+    );
+  }
+  return reviewCountByClassId;
+};
+
 export const findStudentClassesBySemester = (userId, semesterId) => {
   return Promise.all([
     prisma.semester.findUnique({ where: { id: semesterId }, select: { id: true, semesterName: true } }),

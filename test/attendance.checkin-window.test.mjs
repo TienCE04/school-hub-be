@@ -33,15 +33,48 @@ test("zero late minutes and disabled late check-in do not extend the window", ()
   }
 });
 
-test("scheduled sessions include the late period even when it extends past the lesson", () => {
-  const subject = {
+test("scheduled and manual sessions require the late period to finish within the lesson", () => {
+  const shortSubject = {
     startDate: new Date("2026-12-05T00:00:00+07:00"),
     startTime: new Date("2026-12-05T09:00:00+07:00"),
     endTime: new Date("2026-12-05T09:15:00+07:00"),
     weekRanges: [{ startWeek: 1, endWeek: 1 }],
     semester: { startDate: new Date("2026-12-01"), endDate: new Date("2026-12-31") },
   };
-  const timing = resolveSessionTiming("SCHEDULED", startsAt.toISOString(), 15, subject,
-    new Date("2026-12-05T08:00:00+07:00"), config);
+  assert.throws(
+    () => resolveSessionTiming(
+      "SCHEDULED",
+      startsAt.toISOString(),
+      15,
+      shortSubject,
+      new Date("2026-12-05T08:00:00+07:00"),
+      config,
+    ),
+    { statusCode: 400 },
+  );
+  assert.throws(
+    () => resolveSessionTiming(
+      "MANUAL",
+      startsAt.toISOString(),
+      15,
+      shortSubject,
+      new Date("2026-12-05T08:00:00+07:00"),
+      config,
+    ),
+    { statusCode: 400 },
+  );
+
+  const fittingSubject = {
+    ...shortSubject,
+    endTime: new Date("2026-12-05T09:20:00+07:00"),
+  };
+  const timing = resolveSessionTiming(
+    "SCHEDULED",
+    startsAt.toISOString(),
+    15,
+    fittingSubject,
+    new Date("2026-12-05T08:00:00+07:00"),
+    config,
+  );
   assert.equal(timing.expiresAt.toISOString(), "2026-12-05T02:20:00.000Z");
 });

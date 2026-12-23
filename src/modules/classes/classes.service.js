@@ -450,8 +450,14 @@ export const getClassRosterPage = async (classCode, user, page = 1, limit = 20, 
   };
 };
 
-export const getMyClasses = async (userId, semesterId) => {
-  const memberships = await repo.findClassesByUserId(userId, semesterId);
+export const createGetMyClasses = ({
+  findClassesByUserId = repo.findClassesByUserId,
+  countPendingAttendanceReviewsByClassIds = repo.countPendingAttendanceReviewsByClassIds,
+} = {}) => async (userId, semesterId) => {
+  const memberships = await findClassesByUserId(userId, semesterId);
+  const classIds = [...new Set(memberships.map((m) => m.class?.id).filter((id) => Number.isInteger(id)))];
+  const reviewCountsByClass = await countPendingAttendanceReviewsByClassIds(classIds);
+
   return memberships.map((m) => {
     const {
       members,
@@ -472,11 +478,14 @@ export const getMyClasses = async (userId, semesterId) => {
       subjectSessionCount: countSubjectTeachingWeeks(subject, semester),
       subjectStartTime: subject?.startTime || null,
       subjectEndTime: subject?.endTime || null,
-      pendingAttendanceReviewCount: leaveRequests ? leaveRequests.length : 0,
+      pendingAttendanceReviewCount: reviewCountsByClass.get(classData.id) || 0,
+      pendingLeaveRequestCount: leaveRequests ? leaveRequests.length : 0,
       joinedAt: m.joinedAt,
     };
   });
 };
+
+export const getMyClasses = createGetMyClasses();
 
 const countSubjectTeachingWeeks = (subject, semester) => {
   return getSubjectLessonWindows({ ...subject, semester }).length;

@@ -108,10 +108,18 @@ export const startTeacherSession = async (user, rawSessionId) => {
       }
     }
 
-    const { onTimeEndsAt, expiresAt } = getAttendanceWindow(now, session.config ?? {});
+    const { onTimeEndsAt, expiresAt: rawExpiresAt } = getAttendanceWindow(now, session.config ?? {});
     if (onTimeEndsAt > lessonWindow.endsAt) {
       throw conflict("SESSION_DURATION_EXCEEDS_SUBJECT", "Không đủ thời gian cho phiên điểm danh trước khi buổi học kết thúc");
     }
+    const isDueScheduledStart = session.status === "SCHEDULED" && session.startsAt && now >= session.startsAt;
+    if (!isDueScheduledStart && rawExpiresAt > lessonWindow.endsAt) {
+      throw conflict(
+        "SESSION_LATE_WINDOW_EXCEEDS_SUBJECT",
+        "Tổng thời gian điểm danh và thời gian cho phép muộn vượt quá giờ kết thúc buổi học",
+      );
+    }
+    const expiresAt = rawExpiresAt > lessonWindow.endsAt ? lessonWindow.endsAt : rawExpiresAt;
 
     const claimed = await tx.attendanceSession.updateMany({
       where: { id: sessionId, status: { in: ["DRAFT", "SCHEDULED"] } },
