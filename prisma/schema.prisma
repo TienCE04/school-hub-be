@@ -783,3 +783,26 @@ enum AttendanceAuditAction {
   ENROLL_FACE
   SUSPEND_FACE_PROFILE
 }
+
+model AttendanceGlobalConfig {
+  id                            Int      @id @default(1)
+  faceSimilarityThreshold       Float?
+  bleRssiThreshold              Int?
+  bleMinScanCount               Int      @default(3)
+  bleScanDurationSeconds        Int      @default(8)
+  maxAttemptSeconds             Int      @default(90)
+  faceChallengeTtlSeconds       Int      @default(60)
+  bleTokenTtlSeconds            Int      @default(90)
+  bleTokenRotateSeconds         Int      @default(60)
+  faceCapturesPerRound          Int      @default(5)
+  faceAutomaticRounds           Int      @default(2)
+  faceAutoCaptureCount          Int?
+  faceManualMaxAttempts         Int?
+  faceRetentionDays             Int      @default(365)
+  faceLivenessEnabled           Boolean  @default(true)
+  faceChallengeEnabled          Boolean  @default(true)
+  faceEvidenceCloudinaryEnabled Boolean  @default(false)
+  updatedById                   Int?
+  createdAt                     DateTime @default(now())
+  updatedAt                     DateTime @updatedAt
+}

@@ -173,3 +173,7 @@ const handleRecordStatusChange = (action) => handle(async (req) => {
 export const reviewAttendanceRecord = handleRecordStatusChange(checkinService.reviewAttendanceRecord);
 export const manualCheckInAttendanceRecord = handleRecordStatusChange(checkinService.manualCheckInAttendanceRecord);
 export const updateAttendanceRecordStatus = handleRecordStatusChange(checkinService.updateAttendanceRecordStatus);
+
+export const getAdminAttendanceConfig = handle(() => service.getAdminAttendanceConfig());
+export const updateAdminAttendanceConfig = handle((req) => service.updateAdminAttendanceConfig(req.user.id, req.body));
+export const resetAdminAttendanceConfig = handle((req) => service.resetAdminAttendanceConfig(req.user.id));

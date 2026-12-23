@@ -24,3 +24,8 @@ export {
 } from "./attendance.session-lifecycle.service.js";
 export { getReminderSchedule, getClassReminderSchedule, getMySessionConfigs } from "./attendance.reminder.service.js";
 export { notifyAttendanceSessionConfigChanged } from "./attendance.realtime.js";
+export {
+  getAdminAttendanceConfig,
+  updateAdminAttendanceConfig,
+  resetAdminAttendanceConfig,
+} from "./attendance.remote-config.js";

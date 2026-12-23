@@ -8,6 +8,10 @@ import { ensureAttendanceExpiry } from "./attendance.expiry.middleware.js";
 const router = express.Router();
 router.use(authenticate, ensureAttendanceExpiry);
 
+router.get("/admin/config", authorize(["ADMIN"]), controller.getAdminAttendanceConfig);
+router.patch("/admin/config", authorize(["ADMIN"]), controller.updateAdminAttendanceConfig);
+router.post("/admin/config/reset", authorize(["ADMIN"]), controller.resetAdminAttendanceConfig);
+
 router.get("/my/reminder-schedule", authorize(["TEACHER", "STUDENT"]), controller.getReminderSchedule);
 router.get("/my/class-reminder-schedule", authorize(["TEACHER", "STUDENT"]), controller.getClassReminderSchedule);
 router.get("/my/session-configs", authorize(["TEACHER", "STUDENT"]), controller.getMySessionConfigs);

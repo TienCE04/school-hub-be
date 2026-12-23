@@ -1,4 +1,4 @@
-import { getFirebaseAdmin } from "../../config/firebase.js";
+import prisma from "../../config/prisma.js";
 
 export const ATTENDANCE_REMOTE_CONFIG_KEYS = {
   faceSimilarityThreshold: "attendance_face_similarity_threshold",
@@ -19,7 +19,53 @@ export const ATTENDANCE_REMOTE_CONFIG_KEYS = {
   faceEvidenceCloudinaryEnabled: "attendance_face_evidence_cloudinary_enabled",
 };
 
+const GLOBAL_CONFIG_ID = 1;
 const DEFAULT_CACHE_TTL_MS = 60_000;
+
+export const ATTENDANCE_CONFIG_FIELDS = [
+  "faceSimilarityThreshold",
+  "bleRssiThreshold",
+  "bleMinScanCount",
+  "bleScanDurationSeconds",
+  "maxAttemptSeconds",
+  "faceChallengeTtlSeconds",
+  "bleTokenTtlSeconds",
+  "bleTokenRotateSeconds",
+  "faceCapturesPerRound",
+  "faceAutomaticRounds",
+  "faceAutoCaptureCount",
+  "faceManualMaxAttempts",
+  "faceRetentionDays",
+  "faceLivenessEnabled",
+  "faceChallengeEnabled",
+  "faceEvidenceCloudinaryEnabled",
+];
+
+const FIELD_RULES = {
+  faceSimilarityThreshold: { type: "float", min: 0, max: 1, nullable: true },
+  bleRssiThreshold: { type: "int", min: -127, max: 0, nullable: true },
+  bleMinScanCount: { type: "int", min: 1, max: 20, nullable: false },
+  bleScanDurationSeconds: { type: "int", min: 1, max: 60, nullable: false },
+  maxAttemptSeconds: { type: "int", min: 10, max: 180, nullable: false },
+  faceChallengeTtlSeconds: { type: "int", min: 15, max: 180, nullable: false },
+  bleTokenTtlSeconds: { type: "int", min: 30, max: 300, nullable: false },
+  bleTokenRotateSeconds: { type: "int", min: 15, max: 240, nullable: false },
+  faceCapturesPerRound: { type: "int", min: 1, max: 10, nullable: false },
+  faceAutomaticRounds: { type: "int", min: 1, max: 5, nullable: false },
+  faceAutoCaptureCount: { type: "int", min: 0, max: 20, nullable: true },
+  faceManualMaxAttempts: { type: "int", min: 1, max: 20, nullable: true },
+  faceRetentionDays: { type: "int", min: 1, max: 3650, nullable: false },
+  faceLivenessEnabled: { type: "boolean", nullable: false },
+  faceChallengeEnabled: { type: "boolean", nullable: false },
+  faceEvidenceCloudinaryEnabled: { type: "boolean", nullable: false },
+};
+
+const validationError = (message) => {
+  const error = new Error(message);
+  error.statusCode = 400;
+  error.code = "VALIDATION_ERROR";
+  return error;
+};
 
 const parseOptionalFloat = (raw, min, max, fallback) => {
   if (raw === undefined || raw === null || String(raw).trim() === "") return fallback;
@@ -162,21 +208,75 @@ export const parseAttendanceRemoteConfigValues = (rawValues = {}) => {
   };
 };
 
-const extractTemplateValues = (template) => {
-  const values = {};
-  const collectParams = (params = {}) => {
-    for (const [key, param] of Object.entries(params)) {
-      const value = param?.defaultValue?.value;
-      if (value !== undefined) values[key] = value;
-    }
+const pickConfigFromRow = (row) => {
+  const defaults = getDefaultAttendanceRemoteConfig();
+  if (!row) return defaults;
+  return {
+    faceSimilarityThreshold: parseOptionalFloat(row.faceSimilarityThreshold, 0, 1, defaults.faceSimilarityThreshold),
+    bleRssiThreshold: parseOptionalInt(row.bleRssiThreshold, -127, 0, defaults.bleRssiThreshold),
+    bleMinScanCount: parseOptionalInt(row.bleMinScanCount, 1, 20, defaults.bleMinScanCount),
+    bleScanDurationSeconds: parseOptionalInt(row.bleScanDurationSeconds, 1, 60, defaults.bleScanDurationSeconds),
+    maxAttemptSeconds: parseOptionalInt(row.maxAttemptSeconds, 10, 180, defaults.maxAttemptSeconds),
+    faceChallengeTtlSeconds: parseOptionalInt(row.faceChallengeTtlSeconds, 15, 180, defaults.faceChallengeTtlSeconds),
+    bleTokenTtlSeconds: parseOptionalInt(row.bleTokenTtlSeconds, 30, 300, defaults.bleTokenTtlSeconds),
+    bleTokenRotateSeconds: parseOptionalInt(row.bleTokenRotateSeconds, 15, 240, defaults.bleTokenRotateSeconds),
+    faceCapturesPerRound: parseOptionalInt(row.faceCapturesPerRound, 1, 10, defaults.faceCapturesPerRound),
+    faceAutomaticRounds: parseOptionalInt(row.faceAutomaticRounds, 1, 5, defaults.faceAutomaticRounds),
+    faceAutoCaptureCount: parseOptionalInt(row.faceAutoCaptureCount, 0, 20, defaults.faceAutoCaptureCount),
+    faceManualMaxAttempts: parseOptionalInt(row.faceManualMaxAttempts, 1, 20, defaults.faceManualMaxAttempts),
+    faceRetentionDays: parseOptionalInt(row.faceRetentionDays, 1, 3650, defaults.faceRetentionDays),
+    faceLivenessEnabled: parseOptionalBoolean(row.faceLivenessEnabled, defaults.faceLivenessEnabled),
+    faceChallengeEnabled: parseOptionalBoolean(row.faceChallengeEnabled, defaults.faceChallengeEnabled),
+    faceEvidenceCloudinaryEnabled: parseOptionalBoolean(
+      row.faceEvidenceCloudinaryEnabled,
+      defaults.faceEvidenceCloudinaryEnabled,
+    ),
   };
-  if (template?.parameters) collectParams(template.parameters);
-  if (template?.parameterGroups) {
-    for (const group of Object.values(template.parameterGroups)) {
-      if (group?.parameters) collectParams(group.parameters);
-    }
+};
+
+export const validateAttendanceRemoteConfigUpdate = (input = {}, current = getDefaultAttendanceRemoteConfig()) => {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw validationError("config payload must be an object");
   }
-  return values;
+
+  const next = { ...current };
+  for (const field of ATTENDANCE_CONFIG_FIELDS) {
+    if (!Object.hasOwn(input, field) || input[field] === undefined) continue;
+    const rule = FIELD_RULES[field];
+    const raw = input[field];
+
+    if (rule.type === "boolean") {
+      if (typeof raw !== "boolean") {
+        throw validationError(`${field} must be a boolean`);
+      }
+      next[field] = raw;
+      continue;
+    }
+
+    if (raw === null || raw === "") {
+      if (rule.nullable) {
+        next[field] = null;
+        continue;
+      }
+      throw validationError(`${field} cannot be null`);
+    }
+
+    if (typeof raw === "boolean") {
+      throw validationError(`${field} must be a number`);
+    }
+
+    const value = Number(raw);
+    if (rule.type === "int") {
+      if (!Number.isInteger(value) || value < rule.min || value > rule.max) {
+        throw validationError(`${field} must be an integer from ${rule.min} to ${rule.max}`);
+      }
+    } else if (!Number.isFinite(value) || value < rule.min || value > rule.max) {
+      throw validationError(`${field} must be a number from ${rule.min} to ${rule.max}`);
+    }
+    next[field] = value;
+  }
+
+  return next;
 };
 
 let cachedConfig = null;
@@ -184,65 +284,35 @@ let cachedAt = 0;
 let inFlightFetch = null;
 
 const getCacheTtlMs = () => parseOptionalInt(
-  process.env.FIREBASE_REMOTE_CONFIG_CACHE_TTL_MS,
+  process.env.ATTENDANCE_CONFIG_CACHE_TTL_MS,
   1_000,
   3_600_000,
   DEFAULT_CACHE_TTL_MS,
 );
 
-const fetchRawValuesFromFirebase = async () => {
-  const admin = getFirebaseAdmin();
-  if (!admin) return null;
-  const remoteConfig = admin.remoteConfig();
-  const merged = {};
-  let loadedAny = false;
+const setCachedConfig = (config) => {
+  cachedConfig = { ...config };
+  cachedAt = Date.now();
+  return cachedConfig;
+};
 
-  try {
-    const clientTemplate = await remoteConfig.getTemplate();
-    Object.assign(merged, extractTemplateValues(clientTemplate));
-    loadedAny = true;
-  } catch (error) {
-    console.warn("Firebase Remote Config client template fetch failed:", error?.message || error);
-  }
-
-  try {
-    if (typeof remoteConfig.getServerTemplate === "function") {
-      const serverTemplate = await remoteConfig.getServerTemplate();
-      const evaluated = serverTemplate.evaluate();
-      for (const key of Object.values(ATTENDANCE_REMOTE_CONFIG_KEYS)) {
-        const raw = evaluated.getString(key);
-        if (raw !== "") merged[key] = raw;
-      }
-      loadedAny = true;
-    }
-  } catch {
-    // Server Remote Config template is optional; ignore when not configured in Firebase Console.
-  }
-
-  return loadedAny ? merged : null;
+const fetchConfigFromDb = async (db = prisma) => {
+  const row = await db.attendanceGlobalConfig.findUnique({ where: { id: GLOBAL_CONFIG_ID } });
+  return row ? pickConfigFromRow(row) : null;
 };
 
 export const getCachedAttendanceRemoteConfig = () => cachedConfig ?? getDefaultAttendanceRemoteConfig();
 
-export const getAttendanceRemoteConfig = async ({ forceRefresh = false } = {}) => {
+export const getAttendanceRemoteConfig = async ({ forceRefresh = false, db = prisma } = {}) => {
   const now = Date.now();
   if (!forceRefresh && cachedConfig && now - cachedAt < getCacheTtlMs()) {
     return cachedConfig;
   }
   if (!inFlightFetch) {
-    inFlightFetch = fetchRawValuesFromFirebase()
-      .then((rawValues) => {
-        if (rawValues) {
-          cachedConfig = parseAttendanceRemoteConfigValues(rawValues);
-          cachedAt = Date.now();
-        } else if (!cachedConfig) {
-          cachedConfig = getDefaultAttendanceRemoteConfig();
-          cachedAt = Date.now();
-        }
-        return cachedConfig;
-      })
+    inFlightFetch = fetchConfigFromDb(db)
+      .then((config) => setCachedConfig(config ?? getDefaultAttendanceRemoteConfig()))
       .catch((error) => {
-        console.warn("Attendance Remote Config fallback to defaults:", error?.message || error);
+        console.warn("Attendance global config DB fetch failed, fallback to defaults:", error?.message || error);
         return cachedConfig ?? getDefaultAttendanceRemoteConfig();
       })
       .finally(() => {
@@ -254,7 +324,7 @@ export const getAttendanceRemoteConfig = async ({ forceRefresh = false } = {}) =
 
 export const warmAttendanceRemoteConfig = () =>
   getAttendanceRemoteConfig({ forceRefresh: true }).catch((error) => {
-    console.warn("Warm attendance Remote Config failed:", error?.message || error);
+    console.warn("Warm attendance global config failed:", error?.message || error);
     return getDefaultAttendanceRemoteConfig();
   });
 
@@ -262,4 +332,49 @@ export const resetAttendanceRemoteConfigCache = () => {
   cachedConfig = null;
   cachedAt = 0;
   inFlightFetch = null;
+};
+
+const formatAdminResponse = (row, config) => ({
+  config,
+  defaults: getDefaultAttendanceRemoteConfig(),
+  updatedAt: row?.updatedAt ? new Date(row.updatedAt).toISOString() : null,
+  updatedById: row?.updatedById ?? null,
+});
+
+export const getAdminAttendanceConfig = async (db = prisma) => {
+  const row = await db.attendanceGlobalConfig.findUnique({ where: { id: GLOBAL_CONFIG_ID } });
+  const config = row ? pickConfigFromRow(row) : getDefaultAttendanceRemoteConfig();
+  setCachedConfig(config);
+  return formatAdminResponse(row, config);
+};
+
+export const updateAdminAttendanceConfig = async (userId, input = {}, db = prisma) => {
+  const payload = input?.config && typeof input.config === "object" && !Array.isArray(input.config)
+    ? input.config
+    : input;
+  const existing = await db.attendanceGlobalConfig.findUnique({ where: { id: GLOBAL_CONFIG_ID } });
+  const current = existing ? pickConfigFromRow(existing) : getDefaultAttendanceRemoteConfig();
+  const nextConfig = validateAttendanceRemoteConfigUpdate(payload, current);
+
+  const row = await db.attendanceGlobalConfig.upsert({
+    where: { id: GLOBAL_CONFIG_ID },
+    create: { id: GLOBAL_CONFIG_ID, ...nextConfig, updatedById: userId ?? null },
+    update: { ...nextConfig, updatedById: userId ?? null },
+  });
+
+  // Immediately refresh in-memory cache so backend uses the new config right away
+  setCachedConfig(nextConfig);
+  return formatAdminResponse(row, nextConfig);
+};
+
+export const resetAdminAttendanceConfig = async (userId, db = prisma) => {
+  const defaults = getDefaultAttendanceRemoteConfig();
+  const row = await db.attendanceGlobalConfig.upsert({
+    where: { id: GLOBAL_CONFIG_ID },
+    create: { id: GLOBAL_CONFIG_ID, ...defaults, updatedById: userId ?? null },
+    update: { ...defaults, updatedById: userId ?? null },
+  });
+
+  setCachedConfig(defaults);
+  return formatAdminResponse(row, defaults);
 };
