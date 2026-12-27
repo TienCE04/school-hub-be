@@ -74,3 +74,28 @@ test("subject DTO rejects invalid session/time and unsupported updates", () => {
   assert.throws(() => updateSubjectDto({ title: "Đổi", unexpected: true }), /Unsupported subject field/);
   assert.throws(() => updateSubjectDto({ startTime: "2026-12-01T10:00:00+07:00", endTime: "2026-12-01T09:00:00+07:00" }), /endTime must be after startTime/);
 });
+
+test("semester DTO enforces upper bound on totalWeeks and subject DTO rejects invalid IDs", () => {
+  assert.throws(
+    () => createSemesterDto({ semesterName: "2026.1", startDate: "2026-12-01", totalWeeks: 105 }),
+    /must not exceed 104/,
+  );
+  assert.equal(
+    createSemesterDto({ semesterName: "2026.1", startDate: "2026-12-01", totalWeeks: 104 }).totalWeeks,
+    104,
+  );
+
+  const validSubject = {
+    title: "Toán", subjectCode: "MA101", classCode: "A01", location: "A1", session: "MORNING",
+    startTime: "2026-12-01T09:00:00+07:00", endTime: "2026-12-01T10:30:00+07:00",
+    startDate: "2026-12-01T00:00:00+07:00",
+  };
+  for (const badId of ["abc", -1, 0, 1.5]) {
+    assert.throws(() => createSubjectDto({ ...validSubject, teacherId: badId }), /Invalid teacherId/);
+    assert.throws(() => createSubjectDto({ ...validSubject, studentIds: [10, badId] }), /Invalid studentIds/);
+    assert.throws(() => createSubjectDto({ ...validSubject, classId: badId }), /Invalid classId/);
+    assert.throws(() => updateSubjectDto({ teacherId: badId }), /Invalid teacherId/);
+    assert.throws(() => updateSubjectDto({ studentIds: [badId] }), /Invalid studentIds/);
+    assert.throws(() => updateSubjectDto({ classId: badId }), /Invalid classId/);
+  }
+});

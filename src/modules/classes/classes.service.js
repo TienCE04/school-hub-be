@@ -694,45 +694,95 @@ export const updateClass = async (classId, data, user) => {
   }, { maxWait: 10_000, timeout: 30_000 });
 };
 
-export const manageClassMembers = async (classId, data) => {
-  const classObj = await repo.findClassForAdmin(classId);
+const assertClassSemesterNotEnded = (classObj, now = new Date(), message = "Cannot join a class in a semester that has already ended") => {
+  const semesterEnd = classObj?.semester?.endDate || classObj?.subject?.semester?.endDate;
+  if (semesterEnd && new Date(semesterEnd) <= now) {
+    throw new Error(message);
+  }
+};
+
+export const createManageClassMembers = ({
+  database = prisma,
+  findClassForAdmin = repo.findClassForAdmin,
+  checkTeacherSchedule = assertTeacherScheduleAvailable,
+  lockSchedule = lockSubjectSchedule,
+} = {}) => async (classId, data) => {
+  const classObj = await findClassForAdmin(classId);
   if (!classObj) throw new Error("Class not found");
 
-  const addUserIds = [...new Set((data.addUserIds || []).map(Number))];
-  const removeUserIds = [...new Set((data.removeUserIds || []).map(Number))];
+  const rawAddUserIds = (data.addUserIds || []).map(Number);
+  const rawRemoveUserIds = (data.removeUserIds || []).map(Number);
   if (data.userId !== undefined) {
     const userId = Number(data.userId);
-    if (!Number.isInteger(userId)) throw new Error("Invalid user ID");
-    if (data.action === "add") addUserIds.push(userId);
-    if (data.action === "remove") removeUserIds.push(userId);
+    if (!Number.isSafeInteger(userId) || userId <= 0) throw new Error("Invalid user ID");
+    if (data.action === "add") rawAddUserIds.push(userId);
+    if (data.action === "remove") rawRemoveUserIds.push(userId);
   }
-  if (addUserIds.some((id) => !Number.isInteger(id)) || removeUserIds.some((id) => !Number.isInteger(id))) {
+  const addUserIds = [...new Set(rawAddUserIds)];
+  const removeUserIds = [...new Set(rawRemoveUserIds)];
+  if (
+    addUserIds.some((id) => !Number.isSafeInteger(id) || id <= 0) ||
+    removeUserIds.some((id) => !Number.isSafeInteger(id) || id <= 0)
+  ) {
     throw new Error("Invalid user ID");
   }
 
   const userIds = [...new Set([...addUserIds, ...removeUserIds])];
   const users = userIds.length > 0
-    ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true } })
+    ? await database.user.findMany({ where: { id: { in: userIds } }, select: { id: true, role: true } })
     : [];
   if (users.length !== userIds.length) throw new Error("One or more users were not found");
 
-  return prisma.$transaction(async (tx) => {
+  const roleByUserId = new Map(users.map((u) => [u.id, u.role]));
+  const addedTeacherIds = addUserIds.filter((id) => roleByUserId.get(id) === "TEACHER");
+
+  return database.$transaction(async (tx) => {
     let removedCount = 0;
     let addedCount = 0;
+
+    if (classObj.subject && addedTeacherIds.length > 0) {
+      await lockSchedule(tx);
+      const subject = await tx.subject.findUnique({
+        where: { id: classObj.subject.id },
+        include: { semester: true },
+      });
+      if (!subject) throw new Error("Subject not found");
+      for (const teacherId of addedTeacherIds) {
+        await checkTeacherSchedule(tx, teacherId, subject, subject.id);
+      }
+    }
+
     if (removeUserIds.length > 0) {
       const result = await tx.classMember.deleteMany({ where: { classId, userId: { in: removeUserIds } } });
       removedCount = result.count;
+      if (classObj.subject) {
+        await tx.subjectMember.deleteMany({
+          where: { subjectId: classObj.subject.id, userId: { in: removeUserIds } },
+        });
+      }
     }
     if (addUserIds.length > 0) {
       const result = await tx.classMember.createMany({
-        data: [...new Set(addUserIds)].map((userId) => ({ classId, userId })),
+        data: addUserIds.map((userId) => ({ classId, userId })),
         skipDuplicates: true,
       });
       addedCount = result.count;
+      await tx.classMember.updateMany({
+        where: { classId, userId: { in: addUserIds }, status: { not: "ACTIVE" } },
+        data: { status: "ACTIVE", leftAt: null },
+      });
+      if (classObj.subject) {
+        await tx.subjectMember.createMany({
+          data: addUserIds.map((userId) => ({ subjectId: classObj.subject.id, userId })),
+          skipDuplicates: true,
+        });
+      }
     }
     return { addedCount, removedCount };
-  });
+  }, { maxWait: 10_000, timeout: 30_000 });
 };
+
+export const manageClassMembers = createManageClassMembers();
 
 export const deleteClass = async (classId) => {
   const classObj = await repo.findClassForAdmin(classId);
@@ -740,23 +790,31 @@ export const deleteClass = async (classId) => {
   return repo.deleteClass(classId);
 };
 
-export const joinClassByCode = async (userId, code) => {
-  const classToJoin = await repo.findClassByCode(code);
+export const createJoinClassByCode = ({
+  findClassByCodeWithSchedule = repo.findClassByCodeWithSchedule,
+  checkClassMembership = repo.checkClassMembership,
+  findJoinRequest = repo.findJoinRequest,
+  createJoinRequest = repo.createJoinRequest,
+  clock = () => new Date(),
+} = {}) => async (userId, code) => {
+  const classToJoin = await findClassByCodeWithSchedule(code);
   if (!classToJoin) {
     throw new Error("Class not found with the provided code");
   }
 
-  const isMember = await repo.checkClassMembership(userId, classToJoin.id);
+  assertClassSemesterNotEnded(classToJoin, clock());
+
+  const isMember = await checkClassMembership(userId, classToJoin.id);
   if (isMember) {
     throw new Error("You are already a member of this class");
   }
 
-  const existingReq = await repo.findJoinRequest(userId, classToJoin.id);
+  const existingReq = await findJoinRequest(userId, classToJoin.id);
   if (existingReq && existingReq.status === "PENDING") {
     throw new Error("You already have a pending request for this class");
   }
 
-  await repo.createJoinRequest(userId, classToJoin.id);
+  await createJoinRequest(userId, classToJoin.id);
 
   try {
     const io = getIO();
@@ -775,6 +833,8 @@ export const joinClassByCode = async (userId, code) => {
   };
 };
 
+export const joinClassByCode = createJoinClassByCode();
+
 export const getJoinRequests = async (user, classCode) => {
   const classObj = await repo.findClassByCode(classCode);
   if (!classObj) throw new Error("Class not found");
@@ -784,13 +844,20 @@ export const getJoinRequests = async (user, classCode) => {
   return await repo.findJoinRequestsByClass(classObj.id);
 };
 
-export const handleJoinRequest = async (user, classCode, requestId, status) => {
-  const classObj = await repo.findClassByCode(classCode);
+export const createHandleJoinRequest = ({
+  database = prisma,
+  findClassByCodeWithSchedule = repo.findClassByCodeWithSchedule,
+  findJoinRequestById = repo.findJoinRequestById,
+  updateJoinRequestStatus = repo.updateJoinRequestStatus,
+  assertTeacher = assertClassTeacher,
+  clock = () => new Date(),
+} = {}) => async (user, classCode, requestId, status) => {
+  const classObj = await findClassByCodeWithSchedule(classCode);
   if (!classObj) throw new Error("Class not found");
 
-  await assertClassTeacher(user, classObj.id);
+  await assertTeacher(user, classObj.id);
 
-  const joinReq = await repo.findJoinRequestById(requestId);
+  const joinReq = await findJoinRequestById(requestId);
   if (!joinReq || joinReq.classId !== classObj.id) {
     throw new Error("Join request not found");
   }
@@ -803,13 +870,49 @@ export const handleJoinRequest = async (user, classCode, requestId, status) => {
     throw new Error("Invalid status");
   }
 
-  await repo.updateJoinRequestStatus(requestId, status);
-
   if (status === "APPROVED") {
-    const isMember = await repo.checkClassMembership(joinReq.userId, classObj.id);
-    if (!isMember) {
-      await repo.addClassMember(joinReq.userId, classObj.id);
+    assertClassSemesterNotEnded(
+      classObj,
+      clock(),
+      "Cannot approve join request for a semester that has already ended",
+    );
 
+    const { memberAdded } = await database.$transaction(async (tx) => {
+      await tx.classJoinRequest.update({
+        where: { id: requestId },
+        data: { status: "APPROVED" },
+      });
+
+      const existingMember = await tx.classMember.findUnique({
+        where: { userId_classId: { userId: joinReq.userId, classId: classObj.id } },
+        select: { id: true, status: true },
+      });
+
+      let added = false;
+      if (!existingMember) {
+        await tx.classMember.create({
+          data: { userId: joinReq.userId, classId: classObj.id },
+        });
+        added = true;
+      } else if (existingMember.status !== "ACTIVE") {
+        await tx.classMember.update({
+          where: { userId_classId: { userId: joinReq.userId, classId: classObj.id } },
+          data: { status: "ACTIVE", leftAt: null },
+        });
+        added = true;
+      }
+
+      if (classObj.subject) {
+        await tx.subjectMember.createMany({
+          data: [{ subjectId: classObj.subject.id, userId: joinReq.userId }],
+          skipDuplicates: true,
+        });
+      }
+
+      return { memberAdded: added };
+    }, { maxWait: 10_000, timeout: 30_000 });
+
+    if (memberAdded) {
       try {
         const io = getIO();
         io.to(`class:${classObj.id}`).emit(SOCKET_EVENTS.MEMBER_ADDED, createSocketPayload("class", SOCKET_EVENTS.MEMBER_ADDED, {
@@ -826,6 +929,7 @@ export const handleJoinRequest = async (user, classCode, requestId, status) => {
       }
     }
   } else if (status === "REJECTED") {
+    await updateJoinRequestStatus(requestId, status);
     try {
       const io = getIO();
       io.to(`user:${joinReq.userId}`).emit(SOCKET_EVENTS.CLASS_JOIN_REJECTED, createSocketPayload("class", SOCKET_EVENTS.CLASS_JOIN_REJECTED, {
@@ -839,3 +943,5 @@ export const handleJoinRequest = async (user, classCode, requestId, status) => {
 
   return { message: `Request has been ${status.toLowerCase()}` };
 };
+
+export const handleJoinRequest = createHandleJoinRequest();

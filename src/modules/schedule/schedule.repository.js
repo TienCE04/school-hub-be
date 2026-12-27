@@ -3,6 +3,8 @@ import { Prisma } from "@prisma/client";
 import { normalizeSubjectWeekRanges } from "./subject-week-ranges.js";
 import { assertTeacherScheduleAvailable, lockSubjectSchedule } from "./teacher-schedule-conflict.js";
 import { ensureScheduleClass, addScheduleClassMembers } from "./schedule-class.js";
+import { getSubjectLessonWindows } from "../attendance/attendance.session-timing.js";
+import { getAttendanceWindow } from "../attendance/attendance.checkin-window.js";
 
 // GET all semesters
 export const getAllSemesters = () => {
@@ -178,6 +180,53 @@ export const createSubjectUpdater = ({ database = prisma } = {}) => async (id, d
       }
     }
 
+    if (scheduleChanged) {
+      const plannedSessions = await tx.attendanceSession.findMany({
+        where: {
+          subjectId: id,
+          OR: [
+            { status: "SCHEDULED" },
+            { status: "DRAFT", startsAt: { not: null } },
+          ],
+        },
+        select: {
+          id: true,
+          status: true,
+          startsAt: true,
+          expiresAt: true,
+          config: { select: { durationMinutes: true, allowLate: true, lateAfterMinutes: true } },
+        },
+      });
+      if (plannedSessions.length > 0) {
+        const newWindows = getSubjectLessonWindows(candidate);
+        for (const session of plannedSessions) {
+          if (!session.startsAt) continue;
+          if (session.status === "SCHEDULED") {
+            const lessonWindow = newWindows.find(
+              (window) => session.startsAt >= window.startsAt && session.startsAt < window.endsAt,
+            );
+            if (!lessonWindow || session.expiresAt > lessonWindow.endsAt) {
+              throw new Error("Không thể cập nhật lịch môn học vì có phiên điểm danh đã lên lịch nằm ngoài khung giờ học mới");
+            }
+          } else if (session.status === "DRAFT") {
+            const lessonWindow = newWindows.find(
+              (window) => window.startsAt.getTime() === session.startsAt.getTime(),
+            );
+            if (!lessonWindow) {
+              throw new Error("Không thể cập nhật lịch môn học vì có phiên điểm danh đã gắn buổi học nằm ngoài khung giờ học mới");
+            }
+            const { onTimeEndsAt, expiresAt: manualWindowEnd } = getAttendanceWindow(
+              lessonWindow.startsAt,
+              session.config || {},
+            );
+            if (onTimeEndsAt > lessonWindow.endsAt || manualWindowEnd > lessonWindow.endsAt) {
+              throw new Error("Không thể cập nhật lịch môn học vì có phiên điểm danh đã gắn buổi học vượt quá khung giờ học mới");
+            }
+          }
+        }
+      }
+    }
+
     const updated = await tx.subject.update({
       where: { id },
       data: {
@@ -222,6 +271,22 @@ export const createSubjectUpdater = ({ database = prisma } = {}) => async (id, d
 
 export const updateSubject = createSubjectUpdater();
 
-export const deleteSubject = (id) => {
-  return prisma.subject.delete({ where: { id } });
+export const createSubjectDeleter = ({ database = prisma } = {}) => async (id) => {
+  return database.$transaction(async (tx) => {
+    await lockSubjectSchedule(tx);
+    const subject = await tx.subject.findUnique({ where: { id }, select: { id: true } });
+    if (!subject) throw new Error("Subject not found");
+    const blockingSessionCount = await tx.attendanceSession.count({
+      where: {
+        subjectId: id,
+        status: { in: ["SCHEDULED", "ACTIVE"] },
+      },
+    });
+    if (blockingSessionCount > 0) {
+      throw new Error("Không thể xóa môn học đang có phiên điểm danh đã lên lịch hoặc đang hoạt động");
+    }
+    return tx.subject.delete({ where: { id } });
+  }, { maxWait: 10_000, timeout: 30_000 });
 };
+
+export const deleteSubject = createSubjectDeleter();

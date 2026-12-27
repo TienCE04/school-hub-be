@@ -598,6 +598,21 @@ export const findClassByCode = (code) => {
   });
 };
 
+export const findClassByCodeWithSchedule = (code) => {
+  return prisma.class.findUnique({
+    where: { code },
+    include: {
+      semester: { select: { id: true, endDate: true } },
+      subject: {
+        select: {
+          id: true,
+          semester: { select: { id: true, endDate: true } },
+        },
+      },
+    },
+  });
+};
+
 export const checkClassMembership = async (userId, classId) => {
   const member = await prisma.classMember.findUnique({
     where: {

@@ -1,4 +1,16 @@
 const vietnamDay = (value) => new Date(value.getTime() + 7 * 60 * 60_000).toISOString().slice(0, 10);
+const MAX_SEMESTER_WEEKS = 104;
+
+const parsePositiveId = (value, fieldName) => {
+  if (value === "" || value === null || value === undefined || typeof value === "boolean") {
+    throw new Error(`Invalid ${fieldName}`);
+  }
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+    throw new Error(`Invalid ${fieldName}`);
+  }
+  return parsed;
+};
 
 const normalizeSemesterStartDate = (value) => {
   if (value == null || value === "") throw new Error("Invalid semester startDate");
@@ -10,6 +22,7 @@ const normalizeSemesterStartDate = (value) => {
 export const calculateSemesterEndDate = (startDate, totalWeeks) => {
   if (!(startDate instanceof Date) || Number.isNaN(startDate.getTime())) throw new Error("Invalid semester startDate");
   if (!Number.isSafeInteger(totalWeeks) || totalWeeks < 1) throw new Error("totalWeeks must be a positive integer");
+  if (totalWeeks > MAX_SEMESTER_WEEKS) throw new Error(`totalWeeks must not exceed ${MAX_SEMESTER_WEEKS}`);
   const lastDay = new Date(`${vietnamDay(startDate)}T00:00:00Z`);
   lastDay.setUTCDate(lastDay.getUTCDate() + totalWeeks * 7 - 1);
   if (Number.isNaN(lastDay.getTime())) throw new Error("totalWeeks is too large");
@@ -110,6 +123,18 @@ export const createSubjectDto = (data) => {
 
   const finalClassCode = String(classCode ?? "").trim();
 
+  const parsedTeacherId = teacherId !== undefined && teacherId !== null && teacherId !== ""
+    ? parsePositiveId(teacherId, "teacherId")
+    : undefined;
+  const parsedClassId = classId !== undefined && classId !== null && classId !== ""
+    ? parsePositiveId(classId, "classId")
+    : undefined;
+  let parsedStudentIds = [];
+  if (studentIds !== undefined) {
+    if (!Array.isArray(studentIds)) throw new Error("studentIds must be an array");
+    parsedStudentIds = [...new Set(studentIds.map((id) => parsePositiveId(id, "studentIds")))];
+  }
+
   return {
     title: String(title).trim(),
     subjectCode: String(subjectCode).trim(),
@@ -120,9 +145,9 @@ export const createSubjectDto = (data) => {
     endTime: parsedEndTime,
     startDate: parsedStartDate,
     weekRanges: weekRanges === undefined ? null : weekRanges,
-    teacherId: teacherId ? Number(teacherId) : undefined,
-    studentIds: Array.isArray(studentIds) ? studentIds.map(Number) : [],
-    classId: classId ? Number(classId) : undefined
+    teacherId: parsedTeacherId,
+    studentIds: parsedStudentIds,
+    classId: parsedClassId
   };
 };
 
@@ -164,11 +189,11 @@ export const updateSubjectDto = (data) => {
   if (result.startTime && result.endTime && result.endTime <= result.startTime) {
     throw new Error("endTime must be after startTime");
   }
-  if (data.classId !== undefined) result.classId = data.classId === null ? null : Number(data.classId);
-  if (data.teacherId !== undefined) result.teacherId = data.teacherId === null ? null : Number(data.teacherId);
+  if (data.classId !== undefined) result.classId = data.classId === null ? null : parsePositiveId(data.classId, "classId");
+  if (data.teacherId !== undefined) result.teacherId = data.teacherId === null ? null : parsePositiveId(data.teacherId, "teacherId");
   if (data.studentIds !== undefined) {
     if (!Array.isArray(data.studentIds)) throw new Error("studentIds must be an array");
-    result.studentIds = [...new Set(data.studentIds.map(Number))];
+    result.studentIds = [...new Set(data.studentIds.map((id) => parsePositiveId(id, "studentIds")))];
   }
 
   if (Object.keys(result).length === 0) throw new Error("No fields to update");
