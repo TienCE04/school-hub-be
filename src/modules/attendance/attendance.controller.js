@@ -1,8 +1,8 @@
 import * as service from "./attendance.service.js";
 import * as checkinService from "./attendance.checkin.service.js";
-import { notifyAttendanceRecordsChanged, invalidateReminderSchedule } from "./attendance.realtime.js";
-import { notifyAttendanceStatusUpdated } from "./attendance.status-notifications.js";
-import * as relayService from "./attendance.relay.service.js";
+import { notifyAttendanceRecordsChanged, invalidateReminderSchedule } from "./notifications/attendance.realtime.js";
+import { notifyAttendanceStatusUpdated } from "./notifications/attendance.status-notifications.js";
+import * as relayService from "./checkin/attendance.relay.service.js";
 
 const sendError = (res, error) => {
   const statusCode = error.statusCode || 500;

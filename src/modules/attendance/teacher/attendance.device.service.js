@@ -1,8 +1,8 @@
-import prisma from "../../config/prisma.js";
-import { hashToken } from "../../shared/utils/hash.js";
+import prisma from "../../../config/prisma.js";
+import { hashToken } from "../../../shared/utils/hash.js";
 import {
   addAuditLog, badRequest, conflict, notFound, parseRequiredId, toDeviceDto,
-} from "./attendance.service.shared.js";
+} from "../shared/attendance.service.shared.js";
 
 export const registerTeacherDevice = async (user, body = {}) => {
   const clientDeviceId = String(body.clientDeviceId || "").trim();

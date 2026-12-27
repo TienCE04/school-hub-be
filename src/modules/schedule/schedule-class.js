@@ -38,3 +38,52 @@ export const addScheduleClassMembers = async (tx, classId, userIds) => {
     data: { status: "ACTIVE", leftAt: null },
   });
 };
+
+export const assertTeachersRemovableFromSessions = async (
+  tx,
+  { classId = null, subjectId = null, teacherIds = [] } = {},
+) => {
+  const ids = [...new Set((teacherIds || []).filter(Boolean))];
+  if (!ids.length || typeof tx?.attendanceSession?.count !== "function") return;
+  const scopes = [];
+  if (classId != null) scopes.push({ classId });
+  if (subjectId != null) scopes.push({ subjectId });
+  if (!scopes.length) return;
+
+  const blockingCount = await tx.attendanceSession.count({
+    where: {
+      OR: scopes,
+      teacherId: { in: ids },
+      status: { in: ["ACTIVE", "SCHEDULED", "DRAFT"] },
+    },
+  });
+  if (blockingCount > 0) {
+    throw new Error("Không thể gỡ giảng viên đang có phiên điểm danh chưa kết thúc trong lớp này");
+  }
+};
+
+export const cleanupRemovedStudentsFromClass = async (tx, classId, studentIds = []) => {
+  const ids = [...new Set((studentIds || []).filter(Boolean))];
+  if (!classId || !ids.length) return;
+
+  if (typeof tx?.attendanceSessionParticipant?.updateMany === "function") {
+    await tx.attendanceSessionParticipant.updateMany({
+      where: {
+        studentId: { in: ids },
+        status: "ACTIVE",
+        session: { classId, status: "ACTIVE" },
+      },
+      data: { status: "REMOVED" },
+    });
+  }
+
+  if (typeof tx?.leaveRequest?.deleteMany === "function") {
+    await tx.leaveRequest.deleteMany({
+      where: {
+        classId,
+        studentId: { in: ids },
+        status: "PENDING",
+      },
+    });
+  }
+};

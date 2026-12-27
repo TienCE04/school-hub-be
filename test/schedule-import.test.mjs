@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createStudentScheduleImporter } from '../src/modules/schedule/schedule.service.js';
-import { getSubjectLessonWindows } from '../src/modules/attendance/attendance.session-timing.js';
+import { getSubjectLessonWindows } from '../src/modules/attendance/sessions/attendance.session-timing.js';
 
 const semester = {
   id: 1, semesterName: '2026.1', startDate: new Date('2026-10-31T00:00:00+07:00'),
@@ -41,9 +41,15 @@ function fixture(existing = false) {
         if (!subject) return null;
         return { ...subject, members: state.subjectMembers.filter(m => m.subjectId === subject.id && users.some(u => u.id === m.userId && u.role === 'TEACHER')) };
       },
-      findMany: async ({ where }) => state.subjects.filter(s => s.id !== where.id?.not
-        && state.subjectMembers.some(m => m.subjectId === s.id && m.userId === where.members.some.userId))
-        .map(s => ({ ...s, semester })),
+      findMany: async ({ where }) => {
+        const userFilter = where?.members?.some?.userId;
+        const matchesUser = (userId) => Array.isArray(userFilter?.in)
+          ? userFilter.in.includes(userId)
+          : userId === userFilter;
+        return state.subjects.filter(s => s.id !== where?.id?.not
+          && state.subjectMembers.some(m => m.subjectId === s.id && matchesUser(m.userId)))
+          .map(s => ({ ...s, semester }));
+      },
       create: async ({ data }) => {
         const saved = { id: state.subjects.length + 21, weekRanges: null, ...data };
         state.subjects.push(saved);

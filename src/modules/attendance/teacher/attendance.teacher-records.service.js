@@ -1,10 +1,10 @@
-import prisma from "../../config/prisma.js";
-import { getRecordFaceHistories, legacyFaceMetrics } from "./attendance.face-metrics.js";
-import { assertClassManager, getTeacherSessionDisplayStatus } from "./attendance.service.shared.js";
+import prisma from "../../../config/prisma.js";
+import { getRecordFaceHistories, legacyFaceMetrics } from "../face/attendance.face-metrics.js";
+import { assertClassManager, getTeacherSessionDisplayStatus } from "../shared/attendance.service.shared.js";
 import {
   addAuditLog, badRequest, conflict, createRecordStatusSummary, fail, getSessionForManager,
   getSessionManager, notFound, parseId, RECORD_STATUSES, toIso,
-} from "./attendance.checkin.shared.js";
+} from "../checkin/attendance.checkin.shared.js";
 
 export const getTeacherSessionRecords = async (user, rawSessionId, query = {}) => {
   const sessionId = parseId(rawSessionId, "sessionId");

@@ -1,4 +1,4 @@
-import { badRequest, formatVietnamDate, parseDateTime, VIETNAM_TIME_ZONE } from "./attendance.service.shared.js";
+import { badRequest, formatVietnamDate, parseDateTime, VIETNAM_TIME_ZONE } from "../shared/attendance.service.shared.js";
 import { getAttendanceWindow } from "./attendance.checkin-window.js";
 
 const localTimeFormatter = new Intl.DateTimeFormat("en-GB", {

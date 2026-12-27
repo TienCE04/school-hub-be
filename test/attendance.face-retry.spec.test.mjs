@@ -4,7 +4,7 @@ import {
   FACE_CAPTURES_PER_ROUND,
   FACE_MAX_CAPTURES,
   getFaceRetryStep,
-} from "../src/modules/attendance/attendance.face-retry.js";
+} from "../src/modules/attendance/face/attendance.face-retry.js";
 
 test("face verification has two rounds of five and one final manual capture", () => {
   assert.equal(FACE_CAPTURES_PER_ROUND, 5);

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createAttendanceStatusNotifier } from "../src/modules/attendance/attendance.status-notifications.js";
+import { createAttendanceStatusNotifier } from "../src/modules/attendance/notifications/attendance.status-notifications.js";
 import { mapPayloadToAndroidData } from "../src/shared/utils/fcm.js";
 import { pubClient, subClient } from "../src/realtime/redis.js";
 pubClient.disconnect();

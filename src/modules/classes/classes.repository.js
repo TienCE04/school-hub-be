@@ -27,10 +27,6 @@ export const findClassWithPosts = (classId) => {
   });
 };
 
-export const createClass = (data) => {
-  return prisma.class.create({ data });
-};
-
 export const createPost = (authorId, data) => {
   const { classId, attachments, ...postData } = data;
   return prisma.post.create({
@@ -131,7 +127,16 @@ export const findClassForAdmin = (classId) => {
   return prisma.class.findUnique({
     where: { id: classId },
     include: {
-      subject: { select: { id: true, title: true, subjectCode: true, semesterId: true } },
+      semester: { select: { id: true, endDate: true } },
+      subject: {
+        select: {
+          id: true,
+          title: true,
+          subjectCode: true,
+          semesterId: true,
+          semester: { select: { id: true, endDate: true } },
+        },
+      },
       _count: { select: { members: true, posts: true } },
     },
   });
@@ -178,6 +183,12 @@ export const deleteClass = async (classId) => {
     const classObj = await tx.class.findUnique({
       where: { id: classId },
       include: {
+        subject: {
+          select: {
+            id: true,
+            _count: { select: { attendanceSessions: true } },
+          },
+        },
         posts: {
           select: {
             id: true,
@@ -189,7 +200,10 @@ export const deleteClass = async (classId) => {
       },
     });
     if (!classObj) throw new Error("Class not found");
-    if (classObj.attendanceSessions.length > 0) {
+    if (
+      classObj.attendanceSessions.length > 0 ||
+      (classObj.subject?._count?.attendanceSessions || 0) > 0
+    ) {
       throw new Error("Cannot delete a class with attendance sessions");
     }
 
@@ -206,39 +220,12 @@ export const deleteClass = async (classId) => {
       await tx.post.deleteMany({ where: { id: { in: postIds } } });
     }
 
-    await tx.subject.updateMany({ where: { classId }, data: { classId: null } });
+    if (classObj.subject) {
+      await tx.subject.delete({ where: { id: classObj.subject.id } });
+    }
     await tx.class.delete({ where: { id: classId } });
     return classObj;
   });
-};
-
-export const getClassMembersPage = async (classId, page, limit, search) => {
-  const normalizedSearch = String(search || "").trim();
-  const where = {
-    classId,
-    ...(normalizedSearch ? {
-      user: {
-        is: {
-          OR: [
-            { name: { contains: normalizedSearch, mode: "insensitive" } },
-            { email: { contains: normalizedSearch, mode: "insensitive" } },
-            { studentCode: { contains: normalizedSearch, mode: "insensitive" } },
-          ],
-        },
-      },
-    } : {}),
-  };
-  const [members, total] = await Promise.all([
-    prisma.classMember.findMany({
-      where,
-      skip: (page - 1) * limit,
-      take: limit,
-      orderBy: [{ joinedAt: "desc" }, { id: "desc" }],
-      include: { user: { select: publicUserSelect } },
-    }),
-    prisma.classMember.count({ where }),
-  ]);
-  return { members: members.map((member) => ({ ...member.user, joinedAt: member.joinedAt })), total };
 };
 
 export const getClassRosterPage = async (classId, page, limit, search) => {
@@ -276,21 +263,6 @@ export const getClassRosterPage = async (classId, page, limit, search) => {
   const toMember = (member) => ({ ...member.user, joinedAt: member.joinedAt });
   return { students: students.map(toMember), teachers: teachers.map(toMember), total };
 };
-
-export const findAvailableClassStudents = (classId, search) => prisma.user.findMany({
-  where: {
-    role: "STUDENT",
-    classMembers: { none: { classId } },
-    OR: [
-      { name: { contains: search, mode: "insensitive" } },
-      { email: { contains: search, mode: "insensitive" } },
-      { studentCode: { contains: search, mode: "insensitive" } },
-    ],
-  },
-  select: publicUserSelect,
-  orderBy: { name: "asc" },
-  take: 15,
-});
 
 export const findPostById = (postId) => {
   return prisma.post.findUnique({
@@ -449,8 +421,8 @@ export const findClassMembers = (classId) => {
   });
 };
 
-export const findClassesByUserId = (userId, semesterId) => {
-  return prisma.classMember.findMany({
+export const findClassesByUserId = async (userId, semesterId) => {
+  const memberships = await prisma.classMember.findMany({
     where: {
       userId,
       status: "ACTIVE",
@@ -459,13 +431,6 @@ export const findClassesByUserId = (userId, semesterId) => {
     include: {
       class: {
         include: {
-          members: {
-            select: {
-              id: true,
-              status: true,
-              user: { select: { role: true } },
-            },
-          },
           subject: {
             select: {
               id: true,
@@ -476,20 +441,46 @@ export const findClassesByUserId = (userId, semesterId) => {
               weekRanges: true,
             },
           },
-            semester: {
-              select: { startDate: true, endDate: true, weekRanges: true },
-            },
-          leaveRequests: {
-            where: { status: "PENDING" },
-            select: { id: true },
+          semester: {
+            select: { startDate: true, endDate: true, weekRanges: true },
           },
-        }
-      }
+          _count: {
+            select: {
+              members: true,
+              leaveRequests: { where: { status: "PENDING" } },
+            },
+          },
+        },
+      },
     },
     orderBy: {
-      joinedAt: "desc"
-    }
+      joinedAt: "desc",
+    },
   });
+
+  const classIds = [...new Set(memberships.map((m) => m.class?.id).filter((id) => Number.isInteger(id)))];
+  if (classIds.length === 0) return memberships;
+
+  const studentCounts = await prisma.classMember.groupBy({
+    by: ["classId"],
+    where: {
+      classId: { in: classIds },
+      status: "ACTIVE",
+      user: { is: { role: "STUDENT" } },
+    },
+    _count: { _all: true },
+  });
+  const studentCountByClassId = new Map(
+    studentCounts.map((row) => [row.classId, row._count?._all || 0]),
+  );
+
+  return memberships.map((membership) => ({
+    ...membership,
+    class: {
+      ...membership.class,
+      activeStudentCount: studentCountByClassId.get(membership.class.id) || 0,
+    },
+  }));
 };
 
 export const countPendingAttendanceReviewsByClassIds = async (classIds) => {
@@ -598,21 +589,6 @@ export const findClassByCode = (code) => {
   });
 };
 
-export const findClassByCodeWithSchedule = (code) => {
-  return prisma.class.findUnique({
-    where: { code },
-    include: {
-      semester: { select: { id: true, endDate: true } },
-      subject: {
-        select: {
-          id: true,
-          semester: { select: { id: true, endDate: true } },
-        },
-      },
-    },
-  });
-};
-
 export const checkClassMembership = async (userId, classId) => {
   const member = await prisma.classMember.findUnique({
     where: {
@@ -620,65 +596,4 @@ export const checkClassMembership = async (userId, classId) => {
     },
   });
   return !!member;
-};
-
-export const addClassMember = (userId, classId) => {
-  return prisma.classMember.create({
-    data: {
-      userId,
-      classId,
-    },
-  });
-};
-
-export const createJoinRequest = (userId, classId) => {
-  return prisma.classJoinRequest.create({
-    data: {
-      userId,
-      classId,
-      status: "PENDING"
-    }
-  });
-};
-
-export const findJoinRequest = (userId, classId) => {
-  return prisma.classJoinRequest.findUnique({
-    where: {
-      userId_classId: { userId, classId }
-    }
-  });
-};
-
-export const findJoinRequestById = (id) => {
-  return prisma.classJoinRequest.findUnique({
-    where: { id }
-  });
-}
-
-export const findJoinRequestsByClass = (classId) => {
-  return prisma.classJoinRequest.findMany({
-    where: {
-      classId,
-      status: "PENDING"
-    },
-    include: {
-      user: {
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          avatar: true,
-          role: true,
-        }
-      }
-    },
-    orderBy: { createdAt: "desc" }
-  });
-};
-
-export const updateJoinRequestStatus = (id, status) => {
-  return prisma.classJoinRequest.update({
-    where: { id },
-    data: { status }
-  });
 };

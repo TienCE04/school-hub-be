@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createAdaptiveAttendanceScheduler } from "../src/modules/attendance/attendance.scheduler-core.js";
+import { createAdaptiveAttendanceScheduler } from "../src/modules/attendance/jobs/attendance.scheduler-core.js";
 
 const flush = () => new Promise(setImmediate);
 const fixture = (options = {}) => {

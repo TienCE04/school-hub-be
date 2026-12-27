@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createLeaveRequestService } from "../src/modules/leave_requests/leave-requests.service.js";
 import { leaveDay, leaveDayRange, applyApprovedSessionLeaves } from "../src/modules/leave_requests/leave-attendance.js";
-import { finalizeAttendanceSession } from "../src/modules/attendance/attendance.session-lifecycle.service.js";
+import { finalizeAttendanceSession } from "../src/modules/attendance/sessions/attendance.session-lifecycle.service.js";
 import { pubClient, subClient } from "../src/realtime/redis.js";
 pubClient.disconnect(); subClient.disconnect();
 

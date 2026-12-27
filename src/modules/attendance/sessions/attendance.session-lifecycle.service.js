@@ -1,17 +1,17 @@
-import { attendanceScheduleEvents } from "./attendance.scheduler-events.js";
-import prisma from "../../config/prisma.js";
-import { lockLeaveDay, applyApprovedSessionLeaves } from "../leave_requests/leave-attendance.js";
-import { notifyAttendanceRecordsChanged, invalidateReminderSchedule, notifyAttendanceOpened } from "./attendance.realtime.js";
-import { hashToken } from "../../shared/utils/hash.js";
+import { attendanceScheduleEvents } from "../jobs/attendance.scheduler-events.js";
+import prisma from "../../../config/prisma.js";
+import { lockLeaveDay, applyApprovedSessionLeaves } from "../../leave_requests/leave-attendance.js";
+import { notifyAttendanceRecordsChanged, invalidateReminderSchedule, notifyAttendanceOpened } from "../notifications/attendance.realtime.js";
+import { hashToken } from "../../../shared/utils/hash.js";
 import { findSubjectLessonWindow } from "./attendance.session-timing.js";
 import { getAttendanceWindow } from "./attendance.checkin-window.js";
 import { assertNoActiveAttendanceSession, lockAttendanceSessionScope } from "./attendance.active-session-guard.js";
-import { getAttendanceRemoteConfig } from "./attendance.remote-config.js";
+import { getAttendanceRemoteConfig } from "../shared/attendance.remote-config.js";
 import {
   addAuditLog, assertSessionManager, conflict, createBleToken,
   formatVietnamDate, getBleTokenExpiry, getBleTokenRotateSeconds, notFound, parseAttendanceDate,
   parseRequiredId, toIso,
-} from "./attendance.service.shared.js";
+} from "../shared/attendance.service.shared.js";
 
 const issueBleToken = async (tx, session, now) => {
   const token = createBleToken();

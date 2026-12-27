@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getAttendanceWindow, isAttendanceLate } from "../src/modules/attendance/attendance.checkin-window.js";
-import { getSubjectLessonWindows, resolveSessionTiming } from "../src/modules/attendance/attendance.session-timing.js";
+import { getAttendanceWindow, isAttendanceLate } from "../src/modules/attendance/sessions/attendance.checkin-window.js";
+import { getSubjectLessonWindows, resolveSessionTiming } from "../src/modules/attendance/sessions/attendance.session-timing.js";
 
 const startsAt = new Date("2026-12-05T09:00:00+07:00");
 const config = { durationMinutes: 15, lateAfterMinutes: 5, allowLate: true };

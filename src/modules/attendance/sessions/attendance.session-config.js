@@ -1,4 +1,4 @@
-import { badRequest } from "./attendance.service.shared.js";
+import { badRequest } from "../shared/attendance.service.shared.js";
 
 export const normalizeSessionConfig = (input = {}, current = {}, remoteDefaults = {}) => {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw badRequest("config must be an object");

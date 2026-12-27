@@ -9,14 +9,42 @@ import { registerAttendanceRooms } from "./attendance.rooms.js";
 
 let io;
 
+const PARTICIPANT_CACHE_TTL_MS = 30_000;
+const PARTICIPANT_CACHE_MAX_ENTRIES = 2_000;
+const conversationParticipantsCache = new Map();
+
+const getCachedConversationParticipantIds = async (conversationId) => {
+  const now = Date.now();
+  const cached = conversationParticipantsCache.get(conversationId);
+  if (cached && cached.expiresAt > now) {
+    return cached.userIds;
+  }
+
+  const participants = await prisma.participant.findMany({
+    where: { conversationId },
+    select: { userId: true },
+  });
+  const userIds = participants.map((p) => p.userId);
+
+  if (conversationParticipantsCache.size >= PARTICIPANT_CACHE_MAX_ENTRIES) {
+    const oldestKey = conversationParticipantsCache.keys().next().value;
+    if (oldestKey !== undefined) conversationParticipantsCache.delete(oldestKey);
+  }
+  conversationParticipantsCache.set(conversationId, {
+    userIds,
+    expiresAt: now + PARTICIPANT_CACHE_TTL_MS,
+  });
+  return userIds;
+};
+
 export const initSocket = (server) => {
   io = new Server(server, {
     pingTimeout: 60000,
     pingInterval: 25000,
     cors: {
-      origin: "*", // Adjust this based on your frontend URL in production
-      methods: ["GET", "POST"]
-    }
+      origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",").map((s) => s.trim()) : "*",
+      methods: ["GET", "POST"],
+    },
   });
 
   // Setup Redis Adapter
@@ -29,7 +57,7 @@ export const initSocket = (server) => {
 
   // Authentication Middleware
   io.use((socket, next) => {
-    const token = socket.handshake.auth?.token || socket.handshake.headers?.authorization?.split(' ')[1];
+    const token = socket.handshake.auth?.token || socket.handshake.headers?.authorization?.split(" ")[1];
     if (!token) {
       return next(new Error("Authentication error: No token provided"));
     }
@@ -38,14 +66,12 @@ export const initSocket = (server) => {
       const decoded = verifyToken(token);
       socket.user = decoded;
       next();
-    } catch (err) {
+    } catch {
       return next(new Error("Authentication error: Invalid token"));
     }
   });
 
   io.on(SOCKET_EVENTS.CONNECT, async (socket) => {
-    console.log(`User connected: ${socket.user?.id} (Socket ID: ${socket.id})`);
-
     registerAttendanceRooms(socket, prisma);
     let lastTypingAt = 0;
     socket.on("typing", async (body = {}) => {
@@ -56,37 +82,42 @@ export const initSocket = (server) => {
       if (now - lastTypingAt < (body.isTyping ? 1500 : 250)) return;
       lastTypingAt = now;
       try {
-        const participants = await prisma.participant.findMany({ where: { conversationId }, select: { userId: true } });
-        if (!participants.some(p => p.userId === socket.user.id)) return;
-        for (const p of participants) if (p.userId !== socket.user.id) io.to(`user:${p.userId}`).emit("typing", {
-          type: "chat", event: "typing", data: { conversationId, userId: socket.user.id, isTyping: body.isTyping },
-        });
-      } catch (error) { console.error("Typing delivery failed:", error.message); }
+        const participantIds = await getCachedConversationParticipantIds(conversationId);
+        if (!participantIds.includes(socket.user.id)) return;
+        const recipientRooms = participantIds
+          .filter((userId) => userId !== socket.user.id)
+          .map((userId) => `user:${userId}`);
+        if (recipientRooms.length > 0) {
+          io.to(recipientRooms).emit("typing", {
+            type: "chat",
+            event: "typing",
+            data: { conversationId, userId: socket.user.id, isTyping: body.isTyping },
+          });
+        }
+      } catch (error) {
+        console.error("Typing delivery failed:", error.message);
+      }
     });
 
-    // Join a room specific to the user for direct messages/notifications
+    // Join user's personal room and ONLY active class rooms using an index-only query
     if (socket.user?.id) {
       socket.join(`user:${socket.user.id}`);
 
       try {
-        const userWithClasses = await prisma.user.findUnique({
-          where: { id: socket.user.id },
-          include: { classMembers: { include: { class: true } } }
+        const activeMemberships = await prisma.classMember.findMany({
+          where: { userId: socket.user.id, status: "ACTIVE" },
+          select: { classId: true },
         });
 
-        if (userWithClasses?.classMembers) {
-          userWithClasses.classMembers.forEach(cm => {
-            socket.join(`class:${cm.class.id}`);
-          });
+        if (activeMemberships.length > 0) {
+          socket.join(activeMemberships.map((cm) => `class:${cm.classId}`));
         }
       } catch (err) {
         console.error("Error joining class rooms:", err);
       }
     }
 
-    socket.on(SOCKET_EVENTS.DISCONNECT, (reason) => {
-      console.log(`User disconnected: ${socket.user?.id} (Socket ID: ${socket.id}) due to: ${reason}`);
-    });
+    socket.on(SOCKET_EVENTS.DISCONNECT, () => {});
   });
 
   return io;
@@ -98,3 +129,16 @@ export const getIO = () => {
   }
   return io;
 };
+
+export const closeSocket = () =>
+  new Promise((resolve) => {
+    conversationParticipantsCache.clear();
+    if (!io) {
+      resolve();
+      return;
+    }
+    io.close(() => {
+      io = undefined;
+      resolve();
+    });
+  });

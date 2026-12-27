@@ -1,5 +1,5 @@
 import * as service from "./classes.service.js";
-import { createClassDto, createPostDto } from "./dto/class.dto.js";
+import { createPostDto } from "./dto/class.dto.js";
 
 export const getClassByCode = async (req, res) => {
   try {
@@ -37,16 +37,6 @@ export const getPostById = async (req, res) => {
     res.json(result);
   } catch (e) {
     res.status(404).json({ message: e.message });
-  }
-};
-
-export const createNewClass = async (req, res) => {
-  try {
-    const data = createClassDto(req.body);
-    const result = await service.createClass(data, req.user);
-    res.status(201).json(result);
-  } catch (e) {
-    res.status(400).json({ message: e.message });
   }
 };
 
@@ -237,80 +227,6 @@ export const deleteClass = async (req, res) => {
     if (Number.isNaN(classId)) return res.status(400).json({ message: "Invalid class ID" });
     await service.deleteClass(classId);
     res.json({ message: "Class deleted successfully" });
-  } catch (e) {
-    res.status(400).json({ message: e.message });
-  }
-};
-
-export const manageClassMembers = async (req, res) => {
-  try {
-    const classId = Number.parseInt(req.params.id, 10);
-    if (Number.isNaN(classId)) return res.status(400).json({ message: "Invalid class ID" });
-    res.json(await service.manageClassMembers(classId, req.body));
-  } catch (e) {
-    res.status(400).json({ message: e.message });
-  }
-};
-
-export const getAdminClassMembers = async (req, res) => {
-  try {
-    const classId = Number.parseInt(req.params.id, 10);
-    if (Number.isNaN(classId)) return res.status(400).json({ message: "Invalid class ID" });
-    const result = await service.getAdminClassMembers(
-      classId,
-      Number.parseInt(req.query.page, 10) || 1,
-      Number.parseInt(req.query.limit, 10) || 20,
-      req.query.search,
-    );
-    res.json(result);
-  } catch (e) {
-    res.status(400).json({ message: e.message });
-  }
-};
-
-export const getAvailableClassStudents = async (req, res) => {
-  try {
-    const classId = Number.parseInt(req.params.id, 10);
-    if (Number.isNaN(classId)) return res.status(400).json({ message: "Invalid class ID" });
-    res.json({ users: await service.getAvailableClassStudents(classId, req.query.search) });
-  } catch (e) {
-    res.status(400).json({ message: e.message });
-  }
-};
-
-export const joinClass = async (req, res) => {
-  try {
-    const userId = req.user.id;
-    const { code } = req.body;
-    if (!code) {
-      return res.status(400).json({ message: "Class code is required" });
-    }
-    const result = await service.joinClassByCode(userId, code);
-    res.status(200).json(result);
-  } catch (e) {
-    res.status(400).json({ message: e.message });
-  }
-};
-
-export const getJoinRequests = async (req, res) => {
-  try {
-    const { classCode } = req.params;
-    const result = await service.getJoinRequests(req.user, classCode);
-    res.json(result);
-  } catch (e) {
-    res.status(400).json({ message: e.message });
-  }
-};
-
-export const handleJoinRequest = async (req, res) => {
-  try {
-    const { classCode, requestId } = req.params;
-    const { status } = req.body;
-    if (!status) {
-      return res.status(400).json({ message: "Status is required (APPROVED or REJECTED)" });
-    }
-    const result = await service.handleJoinRequest(req.user, classCode, parseInt(requestId), status);
-    res.json(result);
   } catch (e) {
     res.status(400).json({ message: e.message });
   }

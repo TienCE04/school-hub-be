@@ -1,10 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  createManageClassMembers,
-  createJoinClassByCode,
-  createHandleJoinRequest,
-} from "../src/modules/classes/classes.service.js";
+import classesRouter from "../src/modules/classes/classes.route.js";
+import { createUpdateClass } from "../src/modules/classes/classes.service.js";
 import {
   createSubjectUpdater,
   createSubjectDeleter,
@@ -14,169 +11,116 @@ import { pubClient, subClient } from "../src/realtime/redis.js";
 pubClient.disconnect();
 subClient.disconnect();
 
-test("manageClassMembers syncs SubjectMember and checks teacher schedule conflict", async () => {
-  const roles = new Map([[1, "TEACHER"], [2, "TEACHER"], [10, "STUDENT"], [11, "STUDENT"]]);
-  const state = {
-    classMembers: [{ classId: 5, userId: 10, status: "ACTIVE", leftAt: null }],
-    subjectMembers: [{ subjectId: 99, userId: 10 }],
+test("classes router removes class creation, join-request, and class member management endpoints", () => {
+  const routes = classesRouter.stack
+    .filter((layer) => layer.route)
+    .flatMap((layer) =>
+      Object.keys(layer.route.methods).map((method) => `${method.toUpperCase()} ${layer.route.path}`),
+    );
+
+  for (const removed of [
+    "POST /",
+    "POST /join",
+    "GET /:classCode/join-requests",
+    "POST /:classCode/join-requests/:requestId/handle",
+    "POST /:id/members/manage",
+    "GET /:id/members/manage",
+    "GET /:id/members/candidates",
+  ]) {
+    assert.ok(!routes.includes(removed), `Expected route to be removed: ${removed}`);
+  }
+
+  for (const kept of [
+    "GET /admin/all",
+    "PUT /:id",
+    "DELETE /:id",
+    "GET /",
+    "GET /:classCode/members/page",
+  ]) {
+    assert.ok(routes.includes(kept), `Expected route to remain: ${kept}`);
+  }
+});
+
+test("updateClass rejects teacher/student membership edits and syncs class code changes 2-way with Subject", async () => {
+  const classRow = {
+    id: 10,
+    name: "Lớp cũ",
+    description: "Mô tả cũ",
+    code: "CLS100",
+    semesterId: 2,
+    subject: { id: 20, semesterId: 2 },
   };
-  let conflictCheckedWith = null;
-  const subject = {
-    id: 99,
-    startDate: new Date("2026-12-01T00:00:00+07:00"),
-    startTime: new Date("2026-12-01T09:00:00+07:00"),
-    endTime: new Date("2026-12-01T11:00:00+07:00"),
-    weekRanges: [{ startWeek: 1, endWeek: 4 }],
-    semester: {
-      startDate: new Date("2026-12-01T00:00:00+07:00"),
-      endDate: new Date("2027-01-31T23:59:59+07:00"),
-      weekRanges: [{ startWeek: 1, endWeek: 8 }],
-    },
-  };
+  let syncedSubjectCode = "CLS100";
 
   const tx = {
-    subject: { findUnique: async () => subject },
-    classMember: {
-      deleteMany: async ({ where }) => {
-        const before = state.classMembers.length;
-        state.classMembers = state.classMembers.filter(
-          (m) => !(m.classId === where.classId && where.userId.in.includes(m.userId)),
-        );
-        return { count: before - state.classMembers.length };
+    class: {
+      update: async ({ data }) => {
+        Object.assign(classRow, data);
+        return { ...classRow };
       },
-      createMany: async ({ data }) => {
-        let count = 0;
-        for (const item of data) {
-          if (!state.classMembers.some((m) => m.classId === item.classId && m.userId === item.userId)) {
-            state.classMembers.push({ ...item, status: "ACTIVE", leftAt: null });
-            count += 1;
-          }
-        }
-        return { count };
-      },
-      updateMany: async () => ({ count: 0 }),
     },
-    subjectMember: {
-      deleteMany: async ({ where }) => {
-        state.subjectMembers = state.subjectMembers.filter(
-          (m) => !(m.subjectId === where.subjectId && where.userId.in.includes(m.userId)),
-        );
+    subject: {
+      updateMany: async ({ data }) => {
+        syncedSubjectCode = data.classCode;
         return { count: 1 };
-      },
-      createMany: async ({ data }) => {
-        for (const item of data) {
-          if (!state.subjectMembers.some((m) => m.subjectId === item.subjectId && m.userId === item.userId)) {
-            state.subjectMembers.push({ ...item });
-          }
-        }
-        return { count: data.length };
       },
     },
   };
-
   const database = {
-    user: {
-      findMany: async ({ where }) => where.id.in
-        .filter((id) => roles.has(id))
-        .map((id) => ({ id, role: roles.get(id) })),
+    class: {
+      findFirst: async () => null,
+    },
+    semester: {
+      findUnique: async ({ where }) => ({ id: where.id }),
     },
     $transaction: async (fn) => fn(tx),
   };
 
-  const manage = createManageClassMembers({
+  const updateClass = createUpdateClass({
     database,
-    findClassForAdmin: async () => ({ id: 5, subject: { id: 99 } }),
-    lockSchedule: async () => {},
-    checkTeacherSchedule: async (_tx, teacherId) => {
-      conflictCheckedWith = teacherId;
-      if (teacherId === 2) throw new Error("Giảng viên bị trùng lịch");
-    },
-  });
-
-  // Adding teacher 1 and student 11, removing student 10 syncs both tables
-  const res = await manage(5, { addUserIds: [1, 11], removeUserIds: [10] });
-  assert.equal(conflictCheckedWith, 1);
-  assert.deepEqual(res, { addedCount: 2, removedCount: 1 });
-  assert.deepEqual(state.classMembers.map((m) => m.userId).sort((a, b) => a - b), [1, 11]);
-  assert.deepEqual(state.subjectMembers.map((m) => m.userId).sort((a, b) => a - b), [1, 11]);
-
-  // Adding conflicting teacher 2 rejects before mutating memberships
-  await assert.rejects(() => manage(5, { addUserIds: [2] }), /trùng lịch/);
-  assert.deepEqual(state.classMembers.map((m) => m.userId).sort((a, b) => a - b), [1, 11]);
-  assert.deepEqual(state.subjectMembers.map((m) => m.userId).sort((a, b) => a - b), [1, 11]);
-
-  // Invalid user ID is rejected
-  await assert.rejects(() => manage(5, { addUserIds: [-5] }), /Invalid user ID/);
-});
-
-test("joinClassByCode rejects joining a class in an ended semester", async () => {
-  const joinEnded = createJoinClassByCode({
-    findClassByCodeWithSchedule: async () => ({
-      id: 7,
-      semester: { id: 1, endDate: new Date("2026-11-30T23:59:59+07:00") },
-      subject: null,
-    }),
-    clock: () => new Date("2026-12-01T00:00:00+07:00"),
-  });
-
-  await assert.rejects(() => joinEnded(10, "CLS001"), /already ended/);
-});
-
-test("handleJoinRequest syncs SubjectMember on APPROVED and blocks ended semester", async () => {
-  const classMembers = [];
-  const subjectMembers = [];
-  let reqStatus = "PENDING";
-
-  const tx = {
-    classJoinRequest: {
-      update: async ({ data }) => { reqStatus = data.status; },
-    },
-    classMember: {
-      findUnique: async () => null,
-      create: async ({ data }) => { classMembers.push(data); },
-    },
-    subjectMember: {
-      createMany: async ({ data }) => { subjectMembers.push(...data); },
-    },
-  };
-
-  const handle = createHandleJoinRequest({
-    database: { $transaction: async (fn) => fn(tx) },
-    findClassByCodeWithSchedule: async () => ({
-      id: 7,
-      semester: { id: 1, endDate: new Date("2027-01-31T23:59:59+07:00") },
-      subject: { id: 42, semester: { id: 1, endDate: new Date("2027-01-31T23:59:59+07:00") } },
-    }),
-    findJoinRequestById: async () => ({ id: 3, classId: 7, userId: 15, status: "PENDING" }),
+    findClassForAdmin: async () => ({ ...classRow }),
     assertTeacher: async () => null,
-    clock: () => new Date("2026-12-10T00:00:00+07:00"),
   });
 
-  const result = await handle({ id: 1, role: "TEACHER" }, "CLS001", 3, "APPROVED");
-  assert.equal(result.message, "Request has been approved");
-  assert.equal(reqStatus, "APPROVED");
-  assert.deepEqual(classMembers, [{ userId: 15, classId: 7 }]);
-  assert.deepEqual(subjectMembers, [{ subjectId: 42, userId: 15 }]);
+  // Membership changes via PUT /classes/:id are rejected for both admin and teacher
+  for (const payload of [
+    { name: "Lớp mới", teacherId: 5 },
+    { name: "Lớp mới", studentIds: [10] },
+    { name: "Lớp mới", addUserIds: [10] },
+    { name: "Lớp mới", removeUserIds: [10] },
+  ]) {
+    await assert.rejects(
+      () => updateClass(10, payload, { id: 1, role: "ADMIN" }),
+      /Chỉ được cập nhật giảng viên hoặc sinh viên tại phần quản lý lịch học/,
+    );
+  }
 
-  const handleEnded = createHandleJoinRequest({
-    database: { $transaction: async (fn) => fn(tx) },
-    findClassByCodeWithSchedule: async () => ({
-      id: 7,
-      semester: { id: 1, endDate: new Date("2026-11-30T23:59:59+07:00") },
-      subject: { id: 42, semester: { id: 1, endDate: new Date("2026-11-30T23:59:59+07:00") } },
-    }),
-    findJoinRequestById: async () => ({ id: 3, classId: 7, userId: 15, status: "PENDING" }),
-    assertTeacher: async () => null,
-    clock: () => new Date("2026-12-10T00:00:00+07:00"),
-  });
-
-  await assert.rejects(
-    () => handleEnded({ id: 1, role: "TEACHER" }, "CLS001", 3, "APPROVED"),
-    /already ended/,
+  // Teacher can update name & description while passing unchanged code/semesterId
+  const teacherUpdated = await updateClass(
+    10,
+    { name: "Lớp mới", description: "Mô tả mới", code: "CLS100", semesterId: 2 },
+    { id: 3, role: "TEACHER" },
   );
+  assert.equal(teacherUpdated.name, "Lớp mới");
+  assert.equal(teacherUpdated.description, "Mô tả mới");
+
+  // Teacher cannot change class code
+  await assert.rejects(
+    () => updateClass(10, { code: "CLS200" }, { id: 3, role: "TEACHER" }),
+    /Only admin can change a class code/,
+  );
+
+  // Admin changing code syncs Subject.classCode 2-way
+  const adminUpdated = await updateClass(
+    10,
+    { code: "CLS200" },
+    { id: 1, role: "ADMIN" },
+  );
+  assert.equal(adminUpdated.code, "CLS200");
+  assert.equal(syncedSubjectCode, "CLS200");
 });
 
-test("updateSubject blocks schedule changes that invalidate SCHEDULED sessions and deleteSubject blocks scheduled/active sessions", async () => {
+test("updateSubject blocks schedule changes that invalidate SCHEDULED sessions and deleteSubject syncs deletion with linked Class", async () => {
   const semester = {
     startDate: new Date("2026-12-01T00:00:00+07:00"),
     endDate: new Date("2027-03-31T23:59:59+07:00"),
@@ -204,7 +148,9 @@ test("updateSubject blocks schedule changes that invalidate SCHEDULED sessions a
       config: { durationMinutes: 15, allowLate: true, lateAfterMinutes: 5 },
     },
   ];
+  let historicalSessions = 0;
   let updatedCount = 0;
+  let deletedClassIds = [];
 
   const tx = {
     $queryRaw: async () => [],
@@ -216,9 +162,21 @@ test("updateSubject blocks schedule changes that invalidate SCHEDULED sessions a
       },
       delete: async () => currentSubject,
     },
+    class: {
+      delete: async ({ where }) => {
+        deletedClassIds.push(where.id);
+        return { id: where.id };
+      },
+    },
+    post: {
+      findMany: async () => [],
+    },
     attendanceSession: {
       findMany: async () => scheduledSessions,
-      count: async () => scheduledSessions.length,
+      count: async ({ where }) => {
+        if (where?.status) return scheduledSessions.length;
+        return scheduledSessions.length + historicalSessions;
+      },
     },
   };
   const database = { $transaction: async (fn) => fn(tx) };
@@ -253,10 +211,76 @@ test("updateSubject blocks schedule changes that invalidate SCHEDULED sessions a
     /Không thể xóa môn học đang có phiên điểm danh/,
   );
 
-  // Deleting subject with no SCHEDULED/ACTIVE sessions -> allowed
+  // Deleting subject while linked class has historical attendance sessions -> blocked
   scheduledSessions = [];
+  historicalSessions = 1;
+  await assert.rejects(
+    () => deleteSubject(20),
+    /lớp học gắn kèm đã có dữ liệu điểm danh/,
+  );
+
+  // Deleting subject with no attendance sessions -> deletes both Subject and linked Class
+  historicalSessions = 0;
   const deleted = await deleteSubject(20);
   assert.equal(deleted.id, 20);
+  assert.deepEqual(deletedClassIds, [10]);
+});
+
+test("updateSubject allows DRAFT session with expected start time inside revised lesson window", async () => {
+  const semester = {
+    startDate: new Date("2026-12-01T00:00:00+07:00"),
+    endDate: new Date("2027-03-31T23:59:59+07:00"),
+    totalWeeks: 16,
+    weekRanges: [{ startWeek: 1, endWeek: 16 }],
+  };
+  const currentSubject = {
+    id: 20,
+    classId: 10,
+    classCode: "A01",
+    startDate: new Date("2026-12-01T00:00:00+07:00"),
+    startTime: new Date("2026-12-01T09:00:00+07:00"),
+    endTime: new Date("2026-12-01T11:00:00+07:00"),
+    weekRanges: [{ startWeek: 1, endWeek: 4 }],
+    semester,
+    members: [],
+  };
+  const draftSessions = [
+    {
+      id: 101,
+      status: "DRAFT",
+      startsAt: new Date("2026-12-01T09:30:00+07:00"), // Expected start inside 09:00-11:00
+      expiresAt: semester.endDate,
+      config: { durationMinutes: 15, allowLate: true, lateAfterMinutes: 5 },
+    },
+  ];
+  let updatedCount = 0;
+  const tx = {
+    $queryRaw: async () => [],
+    subject: {
+      findUnique: async () => currentSubject,
+      update: async ({ data }) => {
+        updatedCount += 1;
+        return { ...currentSubject, ...data };
+      },
+    },
+    attendanceSession: {
+      findMany: async () => draftSessions,
+    },
+  };
+  const updateSubject = createSubjectUpdater({ database: { $transaction: async (fn) => fn(tx) } });
+
+  // Shifting to 09:15-10:30 still covers 09:30..09:50 -> allowed
+  await updateSubject(20, {
+    startTime: new Date("2026-12-01T09:15:00+07:00"),
+    endTime: new Date("2026-12-01T10:30:00+07:00"),
+  });
+  assert.equal(updatedCount, 1);
+
+  // Shortening endTime to 09:45 cuts off 09:30+20m (09:50) -> blocked
+  await assert.rejects(
+    () => updateSubject(20, { endTime: new Date("2026-12-01T09:45:00+07:00") }),
+    /vượt quá khung giờ học mới/,
+  );
 });
 
 test("schedule.controller addSubjectToSemester rejects invalid semesterId before calling service", async () => {

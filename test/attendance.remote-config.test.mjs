@@ -3,16 +3,16 @@ import assert from "node:assert/strict";
 import {
   ATTENDANCE_REMOTE_CONFIG_KEYS,
   parseAttendanceRemoteConfigValues,
-} from "../src/modules/attendance/attendance.remote-config.js";
+} from "../src/modules/attendance/shared/attendance.remote-config.js";
 import {
   CAMERA_SINGLE_FRONT_METHOD,
   getFaceEnrollmentMethod,
   hasUsableFaceSampleSet,
-} from "../src/modules/attendance/attendance.checkin.shared.js";
-import { normalizeSessionConfig } from "../src/modules/attendance/attendance.session-config.js";
-import { getFaceRetryLimits, getFaceRetryStep } from "../src/modules/attendance/attendance.face-retry.js";
-import { createFaceEvidenceImageService } from "../src/modules/attendance/attendance.face-checkin.service.js";
-import { createRecordEvidenceImageReader } from "../src/modules/attendance/attendance.teacher-records.service.js";
+} from "../src/modules/attendance/checkin/attendance.checkin.shared.js";
+import { normalizeSessionConfig } from "../src/modules/attendance/sessions/attendance.session-config.js";
+import { getFaceRetryLimits, getFaceRetryStep } from "../src/modules/attendance/face/attendance.face-retry.js";
+import { createFaceEvidenceImageService } from "../src/modules/attendance/face/attendance.face-checkin.service.js";
+import { createRecordEvidenceImageReader } from "../src/modules/attendance/teacher/attendance.teacher-records.service.js";
 
 test("parseAttendanceRemoteConfigValues parses valid Firebase string values and falls back on invalid ones", () => {
   const parsed = parseAttendanceRemoteConfigValues({

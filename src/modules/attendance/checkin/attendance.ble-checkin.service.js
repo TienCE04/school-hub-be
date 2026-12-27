@@ -1,6 +1,6 @@
-import prisma from "../../config/prisma.js";
-import { hashToken } from "../../shared/utils/hash.js";
-import { getAttendanceRemoteConfig } from "./attendance.remote-config.js";
+import prisma from "../../../config/prisma.js";
+import { hashToken } from "../../../shared/utils/hash.js";
+import { getAttendanceRemoteConfig } from "../shared/attendance.remote-config.js";
 import {
   badRequest, conflict, getAttemptExpiry, getStudentAttempt, issueFaceChallenge,
   FACE_VERIFICATION_MODES, markAttemptRejected, parseDateTime, parseId, toIso,

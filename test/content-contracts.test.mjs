@@ -1,17 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createClassDto, createPostDto } from "../src/modules/classes/dto/class.dto.js";
+import { createPostDto } from "../src/modules/classes/dto/class.dto.js";
 import { createAssignmentDto, submitAssignmentDto, gradeSubmissionDto } from "../src/modules/assignments/dto/assignment.dto.js";
 import { sendMessageDto } from "../src/modules/messages/dto/messages.dto.js";
 import { toStudentAssignmentDetailDto, toSubmissionDto } from "../src/modules/assignments/dto/assignment-response.dto.js";
-
-test("class DTO trims names and normalizes semester IDs", () => {
-  assert.deepEqual(createClassDto({ name: "  Lớp A  ", description: "", semesterId: "12", code: "A01" }), {
-    name: "Lớp A", description: "", semesterId: 12, code: "A01",
-  });
-  assert.throws(() => createClassDto({ name: " ", semesterId: 12 }), /Name/);
-  assert.throws(() => createClassDto({ name: "Lớp A", semesterId: "0" }), /semesterId/);
-});
 
 test("post DTO validates kind and required text while normalizing attachments", () => {
   const post = createPostDto({

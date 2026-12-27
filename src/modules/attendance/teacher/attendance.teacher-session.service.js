@@ -1,16 +1,16 @@
-import { attendanceScheduleEvents } from "./attendance.scheduler-events.js";
+import { attendanceScheduleEvents } from "../jobs/attendance.scheduler-events.js";
 import crypto from "node:crypto";
-import prisma from "../../config/prisma.js";
-import { invalidateReminderSchedule, notifyAttendanceSessionConfigChanged } from "./attendance.realtime.js";
-import { normalizeSessionConfig } from "./attendance.session-config.js";
-import { getAttendanceRemoteConfig } from "./attendance.remote-config.js";
-import { getSubjectLessonWindows, resolveSessionTiming } from "./attendance.session-timing.js";
-import { assertNoActiveAttendanceSession, lockAttendanceSessionScope } from "./attendance.active-session-guard.js";
+import prisma from "../../../config/prisma.js";
+import { invalidateReminderSchedule, notifyAttendanceSessionConfigChanged } from "../notifications/attendance.realtime.js";
+import { normalizeSessionConfig } from "../sessions/attendance.session-config.js";
+import { getAttendanceRemoteConfig } from "../shared/attendance.remote-config.js";
+import { getSubjectLessonWindows, resolveSessionTiming } from "../sessions/attendance.session-timing.js";
+import { assertNoActiveAttendanceSession, lockAttendanceSessionScope } from "../sessions/attendance.active-session-guard.js";
 import {
   addAuditLog, assertClassManager, assertSessionManager, attendanceError, badRequest, conflict,
   formatVietnamDate, getTeacherSessionDisplayStatus, notFound, parseAttendanceDate,
   parseDate, parseOptionalInt, parseRequiredId, toTeacherSessionDto,
-} from "./attendance.service.shared.js";
+} from "../shared/attendance.service.shared.js";
 
 export const createTeacherSession = async (user, rawClassId, body = {}) => {
   const classId = parseRequiredId(rawClassId, "classId");

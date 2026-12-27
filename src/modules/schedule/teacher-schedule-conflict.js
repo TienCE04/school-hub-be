@@ -1,27 +1,61 @@
-import { getSubjectLessonWindows } from "../attendance/attendance.session-timing.js";
+import { getSubjectLessonWindows } from "../attendance/sessions/attendance.session-timing.js";
 
-// Every path that changes a subject timetable or its teacher uses this lock so
+// Every path that changes a subject timetable or its members uses this lock so
 // two concurrent requests cannot both pass the conflict check.
 export const lockSubjectSchedule = (tx) =>
   tx.$queryRaw`SELECT pg_advisory_xact_lock(2026112901::bigint) IS NULL AS locked`;
 
+const findWindowOverlap = (proposedWindows, existingWindows) => {
+  let proposedIndex = 0;
+  let existingIndex = 0;
+  while (proposedIndex < proposedWindows.length && existingIndex < existingWindows.length) {
+    const next = proposedWindows[proposedIndex];
+    const booked = existingWindows[existingIndex];
+    if (next.startsAt < booked.endsAt && booked.startsAt < next.endsAt) {
+      return booked;
+    }
+    if (next.endsAt <= booked.endsAt) proposedIndex += 1;
+    else existingIndex += 1;
+  }
+  return null;
+};
+
 export const findTeacherLessonConflict = (candidate, subjects) => {
   const proposed = getSubjectLessonWindows(candidate);
+  if (proposed.length === 0) return null;
   for (const subject of subjects) {
     const existing = getSubjectLessonWindows(subject);
-    let proposedIndex = 0;
-    let existingIndex = 0;
-    while (proposedIndex < proposed.length && existingIndex < existing.length) {
-      const next = proposed[proposedIndex];
-      const booked = existing[existingIndex];
-      if (next.startsAt < booked.endsAt && booked.startsAt < next.endsAt) {
-        return { subject, window: booked };
-      }
-      if (next.endsAt <= booked.endsAt) proposedIndex += 1;
-      else existingIndex += 1;
+    const overlappedWindow = findWindowOverlap(proposed, existing);
+    if (overlappedWindow) {
+      return { subject, window: overlappedWindow };
     }
   }
   return null;
+};
+
+const buildSemesterOverlapFilter = (candidate) => {
+  const start = candidate?.semester?.startDate;
+  const end = candidate?.semester?.endDate;
+  if (start instanceof Date && !Number.isNaN(start.getTime())
+      && end instanceof Date && !Number.isNaN(end.getTime())) {
+    return {
+      semester: {
+        startDate: { lte: end },
+        endDate: { gte: start },
+      },
+    };
+  }
+  return {};
+};
+
+const formatConflictError = (prefix, conflict) => {
+  const date = conflict.window.startsAt.toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
+  const clock = (value) => value.toLocaleTimeString("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  });
+  return new Error(
+    `${prefix} đã có môn ${conflict.subject.subjectCode} (${conflict.subject.classCode}) trùng lịch ngày ${date}, ${clock(conflict.window.startsAt)}–${clock(conflict.window.endsAt)}`,
+  );
 };
 
 export const assertTeacherScheduleAvailable = async (tx, teacherId, candidate, excludeSubjectId = null) => {
@@ -30,6 +64,7 @@ export const assertTeacherScheduleAvailable = async (tx, teacherId, candidate, e
   const subjects = await tx.subject.findMany({
     where: {
       ...(excludeSubjectId == null ? {} : { id: { not: excludeSubjectId } }),
+      ...buildSemesterOverlapFilter(candidate),
       members: { some: { userId: teacherId } },
     },
     select: {
@@ -40,9 +75,38 @@ export const assertTeacherScheduleAvailable = async (tx, teacherId, candidate, e
   });
   const conflict = findTeacherLessonConflict(candidate, subjects);
   if (!conflict) return;
-  const date = conflict.window.startsAt.toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
-  const clock = (value) => value.toLocaleTimeString("vi-VN", {
-    timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  throw formatConflictError("Giảng viên", conflict);
+};
+
+/**
+ * Checks schedule conflicts for an entire batch of students in ONE single
+ * database query instead of N sequential queries, and evaluates each distinct
+ * enrolled subject's lesson windows at most once.
+ */
+export const assertStudentScheduleAvailable = async (tx, studentIds = [], candidate = null, excludeSubjectId = null) => {
+  const uniqueIds = [...new Set((studentIds || []).filter((id) => id != null))];
+  if (uniqueIds.length === 0) return;
+  if (!candidate?.startDate || !candidate?.startTime || !candidate?.endTime || !candidate?.semester) return;
+  if (typeof tx?.subject?.findMany !== "function") return;
+
+  await lockSubjectSchedule(tx);
+  const userFilter = uniqueIds.length === 1 ? uniqueIds[0] : { in: uniqueIds };
+  const subjects = await tx.subject.findMany({
+    where: {
+      ...(excludeSubjectId == null ? {} : { id: { not: excludeSubjectId } }),
+      ...buildSemesterOverlapFilter(candidate),
+      members: { some: { userId: userFilter } },
+    },
+    orderBy: { id: "asc" },
+    select: {
+      id: true, subjectCode: true, classCode: true,
+      startDate: true, startTime: true, endTime: true, weekRanges: true,
+      semester: { select: { startDate: true, endDate: true, weekRanges: true } },
+    },
   });
-  throw new Error(`Giảng viên đã có môn ${conflict.subject.subjectCode} (${conflict.subject.classCode}) trùng lịch ngày ${date}, ${clock(conflict.window.startsAt)}–${clock(conflict.window.endsAt)}`);
+  if (!subjects || subjects.length === 0) return;
+
+  const conflict = findTeacherLessonConflict(candidate, subjects);
+  if (!conflict) return;
+  throw formatConflictError("Sinh viên", conflict);
 };

@@ -1,8 +1,8 @@
-import prisma from "../../config/prisma.js";
+import prisma from "../../../config/prisma.js";
 import { getFaceEnrollmentMethod, isFaceProfileUsable } from "./attendance.checkin.shared.js";
 import {
   badRequest, parseDate, parseOptionalInt, SESSION_STATUSES, toIso, toSessionDto,
-} from "./attendance.service.shared.js";
+} from "../shared/attendance.service.shared.js";
 
 export const getMyAttendanceSessions = async (studentId, query = {}) => {
   const now = new Date();

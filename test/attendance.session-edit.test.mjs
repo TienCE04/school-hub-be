@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createTeacherSessionUpdater } from "../src/modules/attendance/attendance.teacher-session.service.js";
-import { normalizeSessionConfig } from "../src/modules/attendance/attendance.session-config.js";
+import { createTeacherSessionUpdater } from "../src/modules/attendance/teacher/attendance.teacher-session.service.js";
+import { normalizeSessionConfig } from "../src/modules/attendance/sessions/attendance.session-config.js";
 import { canDeletePost } from "../src/modules/classes/post-permissions.js";
 import { pubClient, subClient } from "../src/realtime/redis.js";
 pubClient.disconnect();

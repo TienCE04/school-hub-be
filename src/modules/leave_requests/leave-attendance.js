@@ -1,4 +1,4 @@
-import { addAuditLog } from "../attendance/attendance.service.shared.js";
+import { addAuditLog } from "../attendance/shared/attendance.service.shared.js";
 
 export const leaveDay = (value) => {
   if (!(value instanceof Date) && (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}(T.*)?$/.test(value))) {

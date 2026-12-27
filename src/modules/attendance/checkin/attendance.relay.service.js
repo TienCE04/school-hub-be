@@ -1,11 +1,11 @@
-import prisma from "../../config/prisma.js";
-import { hashToken } from "../../shared/utils/hash.js";
+import prisma from "../../../config/prisma.js";
+import { hashToken } from "../../../shared/utils/hash.js";
 import { parseId } from "./attendance.checkin.shared.js";
-import { getAttendanceRemoteConfig } from "./attendance.remote-config.js";
+import { getAttendanceRemoteConfig } from "../shared/attendance.remote-config.js";
 import {
   conflict, createBleToken, getBleTokenExpiry, getBleTokenRotateSeconds,
   notFound,
-} from "./attendance.service.shared.js";
+} from "../shared/attendance.service.shared.js";
 
 const getVerifiedRelayAttempts = (tx, sessionId, studentId, take) => tx.attendanceAttempt.findMany({
   where: {

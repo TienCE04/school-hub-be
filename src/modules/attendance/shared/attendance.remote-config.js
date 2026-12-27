@@ -1,4 +1,4 @@
-import prisma from "../../config/prisma.js";
+import prisma from "../../../config/prisma.js";
 
 export const ATTENDANCE_REMOTE_CONFIG_KEYS = {
   faceSimilarityThreshold: "attendance_face_similarity_threshold",
@@ -282,6 +282,8 @@ export const validateAttendanceRemoteConfigUpdate = (input = {}, current = getDe
 let cachedConfig = null;
 let cachedAt = 0;
 let inFlightFetch = null;
+let configBroadcaster = null;
+const CONFIG_SYNC_CHANNEL = "school-hub:attendance-config:updated";
 
 const getCacheTtlMs = () => parseOptionalInt(
   process.env.ATTENDANCE_CONFIG_CACHE_TTL_MS,
@@ -334,6 +336,62 @@ export const resetAttendanceRemoteConfigCache = () => {
   inFlightFetch = null;
 };
 
+/**
+ * Synchronizes attendance global config updates across multiple backend instances
+ * via Redis Pub/Sub so replicas update immediately instead of waiting for TTL expiry.
+ */
+export const initAttendanceRemoteConfigSync = ({ pubClient, subClient } = {}) => {
+  if (!pubClient) return () => {};
+  const subscriber = subClient || (typeof pubClient.duplicate === "function" ? pubClient.duplicate() : null);
+  const ownsSubscriber = !subClient && Boolean(subscriber);
+
+  const publishConfig = async (config) => {
+    try {
+      if (pubClient.status === "ready") {
+        await pubClient.publish(CONFIG_SYNC_CHANNEL, JSON.stringify({ config }));
+      }
+    } catch (error) {
+      console.warn("Failed to publish attendance config sync event:", error?.message || error);
+    }
+  };
+  configBroadcaster = publishConfig;
+
+  const onMessage = (channel, rawMessage) => {
+    if (channel !== CONFIG_SYNC_CHANNEL) return;
+    try {
+      const parsed = JSON.parse(rawMessage);
+      if (parsed?.config && typeof parsed.config === "object") {
+        setCachedConfig(pickConfigFromRow(parsed.config));
+      } else {
+        resetAttendanceRemoteConfigCache();
+      }
+    } catch {
+      resetAttendanceRemoteConfigCache();
+    }
+  };
+
+  if (subscriber) {
+    subscriber.on("error", () => {});
+    subscriber.on("message", onMessage);
+    subscriber.subscribe(CONFIG_SYNC_CHANNEL).catch(() => {});
+  }
+
+  return async () => {
+    if (configBroadcaster === publishConfig) configBroadcaster = null;
+    if (subscriber) {
+      subscriber.off?.("message", onMessage);
+      try {
+        await subscriber.unsubscribe(CONFIG_SYNC_CHANNEL);
+      } catch {
+        // Ignore shutdown errors
+      }
+      if (ownsSubscriber) {
+        subscriber.disconnect?.();
+      }
+    }
+  };
+};
+
 const formatAdminResponse = (row, config) => ({
   config,
   defaults: getDefaultAttendanceRemoteConfig(),
@@ -362,8 +420,9 @@ export const updateAdminAttendanceConfig = async (userId, input = {}, db = prism
     update: { ...nextConfig, updatedById: userId ?? null },
   });
 
-  // Immediately refresh in-memory cache so backend uses the new config right away
+  // Immediately refresh in-memory cache and broadcast to sibling instances
   setCachedConfig(nextConfig);
+  void configBroadcaster?.(nextConfig);
   return formatAdminResponse(row, nextConfig);
 };
 
@@ -376,5 +435,6 @@ export const resetAdminAttendanceConfig = async (userId, db = prisma) => {
   });
 
   setCachedConfig(defaults);
+  void configBroadcaster?.(defaults);
   return formatAdminResponse(row, defaults);
 };

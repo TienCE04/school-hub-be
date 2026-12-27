@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createFaceEvidenceService } from "../src/modules/attendance/attendance.face-checkin.service.js";
+import { createFaceEvidenceService } from "../src/modules/attendance/face/attendance.face-checkin.service.js";
 import { hashToken } from "../src/shared/utils/hash.js";
 
 process.env.ATTENDANCE_FACE_SIMILARITY_THRESHOLD = "0.8";

@@ -1,9 +1,9 @@
-import prisma from "../../config/prisma.js";
-import { getIO } from "../../realtime/gateway/index.js";
-import { SOCKET_EVENTS } from "../../realtime/events/index.js";
-import { createSocketPayload } from "../../realtime/events/payload.js";
-import { sendPushNotificationToUsers } from "../../shared/utils/fcm.js";
-import { toSessionConfigSnapshot, VIETNAM_TIME_ZONE } from "./attendance.service.shared.js";
+import prisma from "../../../config/prisma.js";
+import { getIO } from "../../../realtime/gateway/index.js";
+import { SOCKET_EVENTS } from "../../../realtime/events/index.js";
+import { createSocketPayload } from "../../../realtime/events/payload.js";
+import { sendPushNotificationToUsers } from "../../../shared/utils/fcm.js";
+import { toSessionConfigSnapshot, VIETNAM_TIME_ZONE } from "../shared/attendance.service.shared.js";
 
 const vietnamTimeFormatter = new Intl.DateTimeFormat("vi-VN", {
   timeZone: VIETNAM_TIME_ZONE,
@@ -36,13 +36,21 @@ export const notifyAttendanceOpened = async (sessionId) => {
       createdAt: session.startsAt.toISOString(),
     });
     const recipients = session.participants.map((p) => p.studentId);
-    try {
-      const io = getIO();
-      for (const id of recipients) io.to(`user:${id}`).emit("notification_received", payload);
-    } catch (error) {
-      console.error("Could not emit attendance opened:", error.message);
+    if (recipients.length > 0) {
+      try {
+        const io = getIO();
+        const SOCKET_ROOM_BATCH_SIZE = 500;
+        for (let offset = 0; offset < recipients.length; offset += SOCKET_ROOM_BATCH_SIZE) {
+          const roomBatch = recipients
+            .slice(offset, offset + SOCKET_ROOM_BATCH_SIZE)
+            .map((id) => `user:${id}`);
+          io.to(roomBatch).emit("notification_received", payload);
+        }
+      } catch (error) {
+        console.error("Could not emit attendance opened:", error.message);
+      }
+      await sendPushNotificationToUsers(recipients, payload);
     }
-    await sendPushNotificationToUsers(recipients, payload);
   } catch (error) {
     console.error("Could not notify attendance opened:", error.message);
   }

@@ -1,6 +1,6 @@
 import * as leaveRequestService from "./leave-requests.service.js";
 import { notifyLeaveRequest } from "./leave-notifications.js";
-import { notifyAttendanceRecordsChanged } from "../attendance/attendance.realtime.js";
+import { notifyAttendanceRecordsChanged } from "../attendance/notifications/attendance.realtime.js";
 
 export const createLeaveRequest = async (req, res) => {
   try {

@@ -1,4 +1,4 @@
-import { conflict } from "./attendance.service.shared.js";
+import { conflict } from "../shared/attendance.service.shared.js";
 
 // Serialize session creation/start requests that share a class or teacher.
 export const lockAttendanceSessionScope = async (tx, classId, teacherId) => {

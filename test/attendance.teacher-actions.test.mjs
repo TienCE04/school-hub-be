@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createAttendanceStatusUpdater } from "../src/modules/attendance/attendance.teacher-records.service.js";
-import { createTeacherSessionDeletion } from "../src/modules/attendance/attendance.teacher-session.service.js";
+import { createAttendanceStatusUpdater } from "../src/modules/attendance/teacher/attendance.teacher-records.service.js";
+import { createTeacherSessionDeletion } from "../src/modules/attendance/teacher/attendance.teacher-session.service.js";
 import { pubClient, subClient } from "../src/realtime/redis.js";
 pubClient.disconnect();
 subClient.disconnect();

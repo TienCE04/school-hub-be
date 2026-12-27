@@ -1,13 +1,13 @@
-import prisma from "../../config/prisma.js";
+import prisma from "../../../config/prisma.js";
 import { getRecordFaceHistories, legacyFaceMetrics } from "./attendance.face-metrics.js";
 import { encryptFaceEmbedding } from "./face-embedding.crypto.js";
-import { getAttendanceRemoteConfig } from "./attendance.remote-config.js";
+import { getAttendanceRemoteConfig } from "../shared/attendance.remote-config.js";
 import {
   addAuditLog, badRequest, CAMERA_SINGLE_FRONT_METHOD, conflict, FACE_SAMPLE_TYPES, getRetentionDays,
   getFaceEnrollmentMethod, isFaceProfileUsable, normalizeEmbedding, notFound,
   parseDateTime, parseId, PROFILE_AVATAR_SAMPLE_TYPE, REQUIRED_SAMPLE_TYPES,
   SINGLE_FRONT_SAMPLE_TYPE, toIso,
-} from "./attendance.checkin.shared.js";
+} from "../checkin/attendance.checkin.shared.js";
 
 export const getStudentSessionDetail = async (studentId, rawSessionId) => {
   const sessionId = parseId(rawSessionId, "sessionId");

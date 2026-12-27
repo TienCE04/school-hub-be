@@ -1,16 +1,17 @@
-import prisma from "../../config/prisma.js";
-import { hashToken } from "../../shared/utils/hash.js";
+import prisma from "../../../config/prisma.js";
+import { hashToken } from "../../../shared/utils/hash.js";
 import { decryptFaceEmbedding } from "./face-embedding.crypto.js";
-import { isAttendanceLate } from "./attendance.checkin-window.js";
+import { isAttendanceLate } from "../sessions/attendance.checkin-window.js";
 import { decodeFaceEvidenceImage, resolveFaceEvidenceStorage } from "./attendance.face-image.js";
+import { deleteCloudinaryAttachment } from "../../../config/cloudinary.js";
 import { readFaceMetrics } from "./attendance.face-metrics.js";
 import { getFaceRetryLimits, getFaceRetryStep } from "./attendance.face-retry.js";
-import { getAttendanceRemoteConfig } from "./attendance.remote-config.js";
+import { getAttendanceRemoteConfig } from "../shared/attendance.remote-config.js";
 import {
   badRequest, conflict, cosineSimilarity, FACE_CHALLENGE_ACTIONS, fail,
   getAttemptExpiry, getFaceThreshold, getStudentAttempt, isFaceProfileUsable,
   issueFaceChallenge, normalizeEmbedding, parseId, toIso,
-} from "./attendance.checkin.shared.js";
+} from "../checkin/attendance.checkin.shared.js";
 
 const pendingFaceResult = (attemptId, completedCaptures, faceChallenge, retryLimits, faceMetrics = null) => ({
   faceMetrics,
@@ -286,12 +287,14 @@ async (studentId, rawAttemptId, body = {}) => {
     }
 
     const faceMetrics = await saveMetrics(similarityScore, resultStatus, reasonCode);
-    const evidenceStorage = await resolveFaceEvidenceStorage({
-      evidenceImage,
-      attemptId,
-      useCloudinary: Boolean(remoteConfig?.faceEvidenceCloudinaryEnabled),
-      ...(uploadToCloudinary ? { uploadToCloudinary } : {}),
-    });
+    const useCloudinaryStorage = Boolean(evidenceImage && remoteConfig?.faceEvidenceCloudinaryEnabled);
+    const inlineEvidenceStorage = useCloudinaryStorage
+      ? { evidenceUrl: null, evidenceImage: null, evidenceMimeType: null }
+      : await resolveFaceEvidenceStorage({
+        evidenceImage,
+        attemptId,
+        useCloudinary: false,
+      });
 
     const verificationData = {
       challengeType: completedChallengeType,
@@ -304,9 +307,9 @@ async (studentId, rawAttemptId, body = {}) => {
       livenessScore: null,
       qualityScore,
       status: resultStatus,
-      evidenceUrl: evidenceStorage.evidenceUrl,
-      evidenceImage: evidenceStorage.evidenceImage,
-      evidenceMimeType: evidenceStorage.evidenceMimeType,
+      evidenceUrl: inlineEvidenceStorage.evidenceUrl,
+      evidenceImage: inlineEvidenceStorage.evidenceImage,
+      evidenceMimeType: inlineEvidenceStorage.evidenceMimeType,
       processedAt: now,
       failureReason: reasonCode,
     };
@@ -340,15 +343,42 @@ async (studentId, rawAttemptId, body = {}) => {
     });
 
     return {
-      attemptId,
-      attemptStatus,
-      attendanceStatus: recordStatus,
-      verificationStatus,
-      checkedInAt: toIso(checkedInAt),
-      reasonCode,
-      nextStep: "VIEW_RESULT",
-      faceMetrics,
+      response: {
+        attemptId,
+        attemptStatus,
+        attendanceStatus: recordStatus,
+        verificationStatus,
+        checkedInAt: toIso(checkedInAt),
+        reasonCode,
+        nextStep: "VIEW_RESULT",
+        faceMetrics,
+      },
+      deferCloudinaryUpload: useCloudinaryStorage,
     };
+  }).then(async (txOutcome) => {
+    if (!txOutcome?.response) return txOutcome;
+    if (txOutcome.deferCloudinaryUpload) {
+      try {
+        const uploadedStorage = await resolveFaceEvidenceStorage({
+          evidenceImage,
+          attemptId,
+          useCloudinary: true,
+          ...(uploadToCloudinary ? { uploadToCloudinary } : {}),
+        });
+        const persistUpload = (client) => client.attendanceFaceVerification.update({
+          where: { attemptId },
+          data: uploadedStorage,
+        });
+        if (typeof database.attendanceFaceVerification?.update === "function") {
+          await persistUpload(database);
+        } else {
+          await database.$transaction((tx) => persistUpload(tx));
+        }
+      } catch (uploadError) {
+        console.error(`Deferred Cloudinary evidence upload failed for attempt ${attemptId}:`, uploadError?.message || uploadError);
+      }
+    }
+    return txOutcome.response;
   });
 };
 
@@ -358,6 +388,7 @@ export const createFaceEvidenceImageService = ({
   database = prisma,
   getRemoteConfig = getAttendanceRemoteConfig,
   uploadToCloudinary,
+  deleteFromCloudinary = deleteCloudinaryAttachment,
 } = {}) =>
 async (studentId, rawAttemptId, body = {}) => {
   const attemptId = parseId(rawAttemptId, "attemptId");
@@ -366,30 +397,71 @@ async (studentId, rawAttemptId, body = {}) => {
     throw badRequest("evidenceImageBase64 is required");
   }
   const remoteConfig = await getRemoteConfig();
+  const useCloudinary = Boolean(remoteConfig?.faceEvidenceCloudinaryEnabled);
 
-  return database.$transaction(async (tx) => {
+  // Phase 1: fast verification check without holding a DB connection during network upload.
+  const precheck = await database.$transaction(async (tx) => {
     const attempt = await getStudentAttempt(tx, studentId, attemptId);
     const { faceVerification } = attempt;
     if (!faceVerification || !["VERIFIED", "REVIEW_REQUIRED", "FAILED"].includes(faceVerification.status)) {
       throw conflict("FACE_VERIFICATION_NOT_FINAL", "Chỉ có thể gửi ảnh minh chứng sau khi xác minh khuôn mặt hoàn tất");
     }
     if (faceVerification.evidenceImage || faceVerification.evidenceUrl) {
-      return { attemptId, saved: true, idempotent: true };
+      return { alreadySaved: true };
     }
+    if (!useCloudinary) {
+      const localStorage = await resolveFaceEvidenceStorage({
+        evidenceImage,
+        attemptId,
+        useCloudinary: false,
+      });
+      await tx.attendanceFaceVerification.update({
+        where: { attemptId },
+        data: localStorage,
+      });
+      return { alreadySaved: false, savedInline: true };
+    }
+    return { alreadySaved: false, savedInline: false };
+  });
 
-    const evidenceStorage = await resolveFaceEvidenceStorage({
-      evidenceImage,
-      attemptId,
-      useCloudinary: Boolean(remoteConfig?.faceEvidenceCloudinaryEnabled),
-      ...(uploadToCloudinary ? { uploadToCloudinary } : {}),
-    });
+  if (precheck.alreadySaved) {
+    return { attemptId, saved: true, idempotent: true };
+  }
+  if (precheck.savedInline) {
+    return { attemptId, saved: true, idempotent: false };
+  }
 
+  // Phase 2: upload to Cloudinary outside any database transaction.
+  const uploadedStorage = await resolveFaceEvidenceStorage({
+    evidenceImage,
+    attemptId,
+    useCloudinary: true,
+    ...(uploadToCloudinary ? { uploadToCloudinary } : {}),
+  });
+
+  // Phase 3: persist URL atomically if still empty; clean up duplicate upload on race.
+  const savedOutcome = await database.$transaction(async (tx) => {
+    const attempt = await getStudentAttempt(tx, studentId, attemptId);
+    const { faceVerification } = attempt;
+    if (faceVerification?.evidenceImage || faceVerification?.evidenceUrl) {
+      return { idempotent: true };
+    }
     await tx.attendanceFaceVerification.update({
       where: { attemptId },
-      data: evidenceStorage,
+      data: uploadedStorage,
     });
-    return { attemptId, saved: true, idempotent: false };
+    return { idempotent: false };
   });
+
+  if (savedOutcome.idempotent && uploadedStorage.evidenceUrl) {
+    try {
+      await deleteFromCloudinary(uploadedStorage.evidenceUrl);
+    } catch (cleanupError) {
+      console.warn("Failed to clean up duplicate Cloudinary face evidence:", cleanupError?.message || cleanupError);
+    }
+  }
+
+  return { attemptId, saved: true, idempotent: savedOutcome.idempotent };
 };
 
 export const uploadFaceEvidenceImage = createFaceEvidenceImageService();

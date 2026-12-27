@@ -1,5 +1,5 @@
-import { uploadAttendanceEvidenceImage } from "../../config/cloudinary.js";
-import { badRequest } from "./attendance.checkin.shared.js";
+import { uploadAttendanceEvidenceImage } from "../../../config/cloudinary.js";
+import { badRequest } from "../checkin/attendance.checkin.shared.js";
 
 const MAX_IMAGE_BYTES = 256 * 1024;
 

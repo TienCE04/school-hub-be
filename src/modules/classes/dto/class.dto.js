@@ -1,17 +1,3 @@
-
-
-export const createClassDto = (data) => {
-  if (!String(data.name || "").trim()) throw new Error("Name is required");
-  const semesterId = Number(data.semesterId);
-  if (!Number.isSafeInteger(semesterId) || semesterId <= 0) throw new Error("Valid semesterId is required");
-  return {
-    name: String(data.name).trim(),
-    description: data.description || "",
-    code: String(data.code ?? "").trim() || undefined,
-    semesterId,
-  };
-};
-
 export const createPostDto = (data) => {
   const { title, content, type, classCode, dueDate, attachments } = data;
 

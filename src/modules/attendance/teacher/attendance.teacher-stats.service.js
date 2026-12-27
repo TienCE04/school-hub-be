@@ -1,6 +1,6 @@
-import prisma from "../../config/prisma.js";
-import { assertClassManager, notFound, parseRequiredId, toIso } from "./attendance.service.shared.js";
-import { createRecordStatusSummary, RECORD_STATUSES } from "./attendance.checkin.shared.js";
+import prisma from "../../../config/prisma.js";
+import { assertClassManager, notFound, parseRequiredId, toIso } from "../shared/attendance.service.shared.js";
+import { createRecordStatusSummary, RECORD_STATUSES } from "../checkin/attendance.checkin.shared.js";
 
 const authorizeClass = async (user, rawClassId) => {
   const classId = parseRequiredId(rawClassId, "classId");

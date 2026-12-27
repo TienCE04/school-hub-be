@@ -1,5 +1,5 @@
-import * as service from "../schedule/schedule.service.js";
-import { createSemesterDto, createSubjectDto, updateSubjectDto } from "../schedule/dto/semester.dto.js";
+import * as service from "./schedule.service.js";
+import { createSemesterDto, createSubjectDto, updateSubjectDto } from "./dto/semester.dto.js";
 
 const parsePositiveIntId = (value) => {
   if (value === undefined || value === null || String(value).trim() === "") return null;

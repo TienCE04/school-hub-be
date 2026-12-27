@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { hashToken } from "../../shared/utils/hash.js";
+import { hashToken } from "../../../shared/utils/hash.js";
 import {
   addAuditLog,
   attendanceError as fail,
@@ -9,7 +9,7 @@ import {
   parseDateTime,
   parseRequiredId as parseId,
   toIso,
-} from "./attendance.service.shared.js";
+} from "../shared/attendance.service.shared.js";
 
 export {
   addAuditLog,

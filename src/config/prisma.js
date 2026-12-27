@@ -8,8 +8,11 @@ const { Pool } = pg;
 const connectionString = process.env.DATABASE_URL;
 const pool = new Pool({
   connectionString,
-  max: Number(process.env.DATABASE_POOL_MAX || 10),
-  idleTimeoutMillis: Number(process.env.DATABASE_POOL_IDLE_TIMEOUT_MS || 10_000),
+  max: Number(process.env.DATABASE_POOL_MAX || 25),
+  min: Number(process.env.DATABASE_POOL_MIN || 2),
+  idleTimeoutMillis: Number(process.env.DATABASE_POOL_IDLE_TIMEOUT_MS || 30_000),
+  connectionTimeoutMillis: Number(process.env.DATABASE_POOL_CONNECT_TIMEOUT_MS || 5_000),
+  maxUses: Number(process.env.DATABASE_POOL_MAX_USES || 7_500),
 });
 const adapter = new PrismaPg(pool);
 

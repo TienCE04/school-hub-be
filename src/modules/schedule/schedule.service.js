@@ -1,8 +1,12 @@
-import * as repo from "../schedule/schedule.repository.js";
+import * as repo from "./schedule.repository.js";
 import prisma from "../../config/prisma.js";
 import { updateSemesterDto } from "./dto/semester.dto.js";
 import { normalizeSubjectWeekRanges } from "./subject-week-ranges.js";
-import { assertTeacherScheduleAvailable, lockSubjectSchedule } from "./teacher-schedule-conflict.js";
+import {
+  assertStudentScheduleAvailable,
+  assertTeacherScheduleAvailable,
+  lockSubjectSchedule,
+} from "./teacher-schedule-conflict.js";
 import { ensureScheduleClass, addScheduleClassMembers } from "./schedule-class.js";
 import { getScheduleImportKey } from "./schedule-import-identity.js";
 
@@ -353,6 +357,12 @@ export const createStudentScheduleImporter = ({ database = prisma, findSemester 
         await assertTeacherScheduleAvailable(tx, teacherId,
           { ...subjectData, weekRanges, semester: currentSemester }, subject?.id);
       }
+      await assertStudentScheduleAvailable(
+        tx,
+        [...group.studentIds],
+        { ...subjectData, weekRanges, semester: currentSemester },
+        subject?.id,
+      );
       const classroom = await ensureScheduleClass(tx, semesterId,
         { ...subjectData, classId: subject?.classId }, subject?.id);
       const savedData = { ...subjectData,

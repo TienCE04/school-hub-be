@@ -1,6 +1,6 @@
-import prisma from "../../config/prisma.js";
-import { getSubjectLessonWindows } from "./attendance.session-timing.js";
-import { toSessionConfigSnapshot } from "./attendance.service.shared.js";
+import prisma from "../../../config/prisma.js";
+import { getSubjectLessonWindows } from "../sessions/attendance.session-timing.js";
+import { toSessionConfigSnapshot } from "../shared/attendance.service.shared.js";
 
 // The Android client schedules its own reminders, including sessions more than
 // 15 minutes away. A teacher's draft has no committed check-in time.
