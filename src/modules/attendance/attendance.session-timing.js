@@ -35,6 +35,9 @@ export const getSubjectLessonWindows = (subject) => {
   const semesterEnd = localDate(semester.endDate);
   const startClock = localTime(subject.startTime);
   const endClock = localTime(subject.endTime);
+  if (endClock <= startClock) {
+    throw badRequest("Khung giờ học trong ngày không hợp lệ (endTime phải sau startTime)");
+  }
   const windows = [];
 
   for (const range of ranges) {
@@ -43,8 +46,7 @@ export const getSubjectLessonWindows = (subject) => {
       if (date < semesterStart || date > semesterEnd) continue;
 
       const startsAt = atLocalTime(date, startClock);
-      let endsAt = atLocalTime(date, endClock);
-      if (endsAt <= startsAt) endsAt = new Date(endsAt.getTime() + 24 * 60 * 60_000);
+      const endsAt = atLocalTime(date, endClock);
       if (localDate(endsAt) > semesterEnd) continue;
       windows.push({ week, startsAt, endsAt });
     }
@@ -63,24 +65,33 @@ export const resolveSessionTiming = (startMode, rawStartsAt, durationMinutes, su
   if (!semesterEnd || semesterEnd <= now) throw badRequest("Thời gian môn học đã kết thúc");
 
   if (startMode === "MANUAL") {
-    const startsAt = rawStartsAt == null ? null : parseDateTime(rawStartsAt, "startsAt");
-    if (startsAt) {
-      const selectedLesson = getSubjectLessonWindows(subject)
-        .filter((window) => window.endsAt > now)
-        .find((window) => window.startsAt.getTime() === startsAt.getTime());
-      if (!selectedLesson) {
-        throw badRequest("Buổi học đã chọn không nằm trong lịch sắp tới của học kỳ");
-      }
-      const { onTimeEndsAt, expiresAt: manualWindowEnd } = getAttendanceWindow(selectedLesson.startsAt, {
-        ...lateConfig,
-        durationMinutes,
-      });
-      if (onTimeEndsAt > selectedLesson.endsAt) {
-        throw badRequest("Thời lượng điểm danh phải kết thúc trong buổi học đã chọn");
-      }
-      if (manualWindowEnd > selectedLesson.endsAt) {
-        throw badRequest("Thời gian cho phép điểm danh muộn phải kết thúc trong buổi học đã chọn");
-      }
+    if (rawStartsAt == null || rawStartsAt === "") {
+      throw badRequest("Vui lòng chọn buổi học cho phiên điểm danh thủ công");
+    }
+    const startsAt = parseDateTime(rawStartsAt, "startsAt");
+    const selectedLesson = getSubjectLessonWindows(subject)
+      .filter((window) => window.endsAt > now)
+      .find((window) => startsAt >= window.startsAt && startsAt < window.endsAt);
+    if (!selectedLesson) {
+      throw badRequest("Buổi học đã chọn không nằm trong lịch sắp tới của học kỳ");
+    }
+    const hasCustomExpectedStart = startsAt.getTime() > selectedLesson.startsAt.getTime();
+    if (hasCustomExpectedStart && startsAt.getTime() < now.getTime() + minimumLeadMinutes * 60_000) {
+      throw badRequest(
+        minimumLeadMinutes === 0
+          ? "Thời gian bắt đầu dự kiến đã qua"
+          : "Thời gian bắt đầu dự kiến phải cách hiện tại ít nhất 5 phút",
+      );
+    }
+    const { onTimeEndsAt, expiresAt: manualWindowEnd } = getAttendanceWindow(startsAt, {
+      ...lateConfig,
+      durationMinutes,
+    });
+    if (onTimeEndsAt > selectedLesson.endsAt) {
+      throw badRequest("Thời lượng điểm danh phải kết thúc trong buổi học đã chọn");
+    }
+    if (manualWindowEnd > selectedLesson.endsAt) {
+      throw badRequest("Thời gian cho phép điểm danh muộn phải kết thúc trong buổi học đã chọn");
     }
     return { startsAt, expiresAt: semesterEnd };
   }

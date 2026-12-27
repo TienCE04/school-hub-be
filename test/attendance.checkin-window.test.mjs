@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getAttendanceWindow, isAttendanceLate } from "../src/modules/attendance/attendance.checkin-window.js";
-import { resolveSessionTiming } from "../src/modules/attendance/attendance.session-timing.js";
+import { getSubjectLessonWindows, resolveSessionTiming } from "../src/modules/attendance/attendance.session-timing.js";
 
 const startsAt = new Date("2026-12-05T09:00:00+07:00");
 const config = { durationMinutes: 15, lateAfterMinutes: 5, allowLate: true };
@@ -77,4 +77,97 @@ test("scheduled and manual sessions require the late period to finish within the
     config,
   );
   assert.equal(timing.expiresAt.toISOString(), "2026-12-05T02:20:00.000Z");
+});
+
+test("getSubjectLessonWindows rejects overnight or non-positive same-day time windows", () => {
+  const invalidSubject = {
+    startDate: new Date("2026-12-05T00:00:00+07:00"),
+    startTime: new Date("2026-12-05T22:00:00+07:00"),
+    endTime: new Date("2026-12-05T01:00:00+07:00"),
+    weekRanges: [{ startWeek: 1, endWeek: 1 }],
+    semester: { startDate: new Date("2026-12-01"), endDate: new Date("2026-12-31") },
+  };
+  assert.throws(() => getSubjectLessonWindows(invalidSubject), { statusCode: 400 });
+
+  const equalTimeSubject = {
+    ...invalidSubject,
+    startTime: new Date("2026-12-05T09:00:00+07:00"),
+    endTime: new Date("2026-12-05T09:00:00+07:00"),
+  };
+  assert.throws(() => getSubjectLessonWindows(equalTimeSubject), { statusCode: 400 });
+});
+
+test("MANUAL session creation requires selecting a specific upcoming lesson (startsAt)", () => {
+  const validSubject = {
+    startDate: new Date("2026-12-05T00:00:00+07:00"),
+    startTime: new Date("2026-12-05T09:00:00+07:00"),
+    endTime: new Date("2026-12-05T11:00:00+07:00"),
+    weekRanges: [{ startWeek: 1, endWeek: 1 }],
+    semester: { startDate: new Date("2026-12-01"), endDate: new Date("2026-12-31") },
+  };
+  assert.throws(
+    () => resolveSessionTiming("MANUAL", null, 15, validSubject, new Date("2026-12-05T08:00:00+07:00"), config),
+    { statusCode: 400 },
+  );
+  assert.throws(
+    () => resolveSessionTiming("MANUAL", undefined, 15, validSubject, new Date("2026-12-05T08:00:00+07:00"), config),
+    { statusCode: 400 },
+  );
+});
+
+test("MANUAL session supports optional expected start time inside lesson with start-time validation", () => {
+  const validSubject = {
+    startDate: new Date("2026-12-05T00:00:00+07:00"),
+    startTime: new Date("2026-12-05T09:00:00+07:00"),
+    endTime: new Date("2026-12-05T11:00:00+07:00"),
+    weekRanges: [{ startWeek: 1, endWeek: 1 }],
+    semester: { startDate: new Date("2026-12-01"), endDate: new Date("2026-12-31") },
+  };
+  const expectedStart = new Date("2026-12-05T09:30:00+07:00");
+  const timing = resolveSessionTiming(
+    "MANUAL",
+    expectedStart.toISOString(),
+    15,
+    validSubject,
+    new Date("2026-12-05T09:10:00+07:00"),
+    config,
+  );
+  assert.equal(timing.startsAt.toISOString(), expectedStart.toISOString());
+
+  // Rejects custom expected start time less than 5 minutes from now
+  assert.throws(
+    () => resolveSessionTiming(
+      "MANUAL",
+      new Date("2026-12-05T09:12:00+07:00").toISOString(),
+      15,
+      validSubject,
+      new Date("2026-12-05T09:10:00+07:00"),
+      config,
+    ),
+    { statusCode: 400 },
+  );
+
+  // Rejects custom expected start time whose duration + late window exceeds lesson end
+  assert.throws(
+    () => resolveSessionTiming(
+      "MANUAL",
+      new Date("2026-12-05T10:45:00+07:00").toISOString(),
+      15,
+      validSubject,
+      new Date("2026-12-05T09:10:00+07:00"),
+      config,
+    ),
+    { statusCode: 400 },
+  );
+
+  // Still allows blank expected start (lesson.startsAt) even after lesson has already started
+  const ongoingDefault = resolveSessionTiming(
+    "MANUAL",
+    new Date("2026-12-05T09:00:00+07:00").toISOString(),
+    15,
+    validSubject,
+    new Date("2026-12-05T09:10:00+07:00"),
+    config,
+  );
+  assert.equal(ongoingDefault.startsAt.toISOString(), new Date("2026-12-05T09:00:00+07:00").toISOString());
 });

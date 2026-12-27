@@ -151,9 +151,9 @@ export const createTeacherSessionUpdater = ({
         semester: { select: { startDate: true, endDate: true, weekRanges: true } } },
     });
     if (!subject || subject.classId !== session.classId) throw badRequest("Không tìm thấy lịch học của môn học");
-    const unchangedScheduledStart = session.status === "SCHEDULED" && startMode === "SCHEDULED" &&
-      new Date(rawStartsAt).getTime() === session.startsAt?.getTime();
-    const { startsAt, expiresAt } = resolveSessionTiming(startMode, rawStartsAt, config.durationMinutes, subject, now, config, unchangedScheduledStart ? 0 : 5);
+    const unchangedStart = session.startsAt && rawStartsAt != null &&
+      new Date(rawStartsAt).getTime() === session.startsAt.getTime();
+    const { startsAt, expiresAt } = resolveSessionTiming(startMode, rawStartsAt, config.durationMinutes, subject, now, config, unchangedStart ? 0 : 5);
     const reminderAt = startsAt || getSubjectLessonWindows(subject).find(window => window.startsAt > now)?.startsAt || null;
     const date = formatVietnamDate(startsAt || now);
     const saved = await tx.attendanceSession.update({

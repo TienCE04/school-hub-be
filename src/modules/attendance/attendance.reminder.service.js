@@ -7,7 +7,7 @@ import { toSessionConfigSnapshot } from "./attendance.service.shared.js";
 export async function getReminderSchedule(user) {
   if (user.role !== "TEACHER") return [];
   const sessions = await prisma.attendanceSession.findMany({
-    where: { teacherId: user.id, status: "SCHEDULED", startsAt: { gt: new Date() } },
+    where: { teacherId: user.id, status: { in: ["DRAFT", "SCHEDULED"] }, startsAt: { gt: new Date() } },
     select: {
       id: true, classId: true, startsAt: true,
       class: { select: { code: true } },
