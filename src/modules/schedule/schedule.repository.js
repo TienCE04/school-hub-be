@@ -2,7 +2,9 @@ import prisma from "../../config/prisma.js";
 import { Prisma } from "@prisma/client";
 import { normalizeSubjectWeekRanges } from "./subject-week-ranges.js";
 import {
+  assertRoomScheduleAvailable,
   assertStudentScheduleAvailable,
+  assertStudentSubjectCodeAvailable,
   assertTeacherScheduleAvailable,
   lockSubjectSchedule,
 } from "./teacher-schedule-conflict.js";
@@ -58,6 +60,12 @@ export const createSubjectCreator = ({ database = prisma } = {}) => (semesterId,
     const weekRanges = normalizeSubjectWeekRanges(data.weekRanges, semester, data.startDate);
     await assertTeacherScheduleAvailable(tx, data.teacherId, { ...data, weekRanges, semester });
     await assertStudentScheduleAvailable(tx, data.studentIds || [], { ...data, weekRanges, semester });
+    await assertRoomScheduleAvailable(tx, { ...data, weekRanges, semester });
+    await assertStudentSubjectCodeAvailable(
+      tx,
+      data.studentIds || [],
+      { semesterId, subjectCode: data.subjectCode },
+    );
     const classroom = await ensureScheduleClass(tx, semesterId, data);
     await addScheduleClassMembers(tx, classroom.id, memberIds);
     return tx.subject.create({
@@ -212,11 +220,15 @@ export const createSubjectUpdater = ({ database = prisma } = {}) => async (id, d
 
     const scheduleChanged = ["startDate", "startTime", "endTime", "weekRanges"]
       .some((field) => subjectData[field] !== undefined);
+    const locationChanged = subjectData.location !== undefined;
+    const subjectCodeChanged = subjectData.subjectCode !== undefined;
     const candidate = {
+      subjectCode: subjectData.subjectCode ?? current.subjectCode,
+      location: subjectData.location ?? current.location,
       startDate: subjectData.startDate ?? current.startDate,
       startTime: subjectData.startTime ?? current.startTime,
       endTime: subjectData.endTime ?? current.endTime,
-      weekRanges: scheduleChanged || (current.semester && (teacherId !== undefined || studentIds !== undefined))
+      weekRanges: scheduleChanged || (current.semester && (teacherId !== undefined || studentIds !== undefined || locationChanged))
         ? normalizeSubjectWeekRanges(subjectData.weekRanges === undefined ? current.weekRanges : subjectData.weekRanges,
           current.semester, subjectData.startDate ?? current.startDate)
         : current.weekRanges,
@@ -233,6 +245,18 @@ export const createSubjectUpdater = ({ database = prisma } = {}) => async (id, d
     if (scheduleChanged || studentIds !== undefined) {
       const effectiveStudentIds = studentIds === undefined ? currentStudentIds : studentIds;
       await assertStudentScheduleAvailable(tx, effectiveStudentIds, candidate, id);
+    }
+    if (scheduleChanged || locationChanged) {
+      await assertRoomScheduleAvailable(tx, candidate, id);
+    }
+    if (studentIds !== undefined || subjectCodeChanged) {
+      const effectiveStudentIds = studentIds === undefined ? currentStudentIds : studentIds;
+      await assertStudentSubjectCodeAvailable(
+        tx,
+        effectiveStudentIds,
+        { semesterId: current.semesterId, subjectCode: candidate.subjectCode },
+        id,
+      );
     }
 
     if (scheduleChanged) {

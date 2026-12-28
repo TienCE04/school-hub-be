@@ -3,7 +3,9 @@ import prisma from "../../config/prisma.js";
 import { updateSemesterDto } from "./dto/semester.dto.js";
 import { normalizeSubjectWeekRanges } from "./subject-week-ranges.js";
 import {
+  assertRoomScheduleAvailable,
   assertStudentScheduleAvailable,
+  assertStudentSubjectCodeAvailable,
   assertTeacherScheduleAvailable,
   lockSubjectSchedule,
 } from "./teacher-schedule-conflict.js";
@@ -86,15 +88,68 @@ export const createSemester = async (data) => {
   return repo.createSemester(data);
 };
 
-export const updateSemester = async (id, data) => {
-  const current = await repo.findSemesterWithSubjects(id);
-  if (!current) throw new Error("Semester not found");
-  const normalizedData = updateSemesterDto(data, current);
-  for (const subject of current.subjects) {
-    normalizeSubjectWeekRanges(subject.weekRanges, normalizedData, subject.startDate);
-  }
-  return repo.updateSemester(id, normalizedData);
+export const createSemesterUpdater = ({ database = prisma } = {}) => async (id, data) => {
+  return database.$transaction(async (tx) => {
+    await lockSubjectSchedule(tx);
+    const current = await tx.semester.findUnique({
+      where: { id },
+      include: {
+        subjects: {
+          orderBy: { id: "asc" },
+          include: {
+            members: {
+              include: { user: { select: { id: true, role: true } } },
+            },
+          },
+        },
+      },
+    });
+    if (!current) throw new Error("Semester not found");
+    const normalizedData = updateSemesterDto(data, current);
+    const nextSemester = { ...current, ...normalizedData };
+
+    for (const subject of current.subjects) {
+      normalizeSubjectWeekRanges(subject.weekRanges, nextSemester, subject.startDate);
+    }
+
+    const updated = await tx.semester.update({
+      where: { id },
+      data: normalizedData,
+    });
+
+    const scheduleChanged =
+      normalizedData.startDate.getTime() !== current.startDate.getTime()
+      || normalizedData.endDate.getTime() !== current.endDate.getTime()
+      || normalizedData.totalWeeks !== current.totalWeeks
+      || JSON.stringify(normalizedData.weekRanges ?? null) !== JSON.stringify(current.weekRanges ?? null);
+
+    if (scheduleChanged) {
+      for (const subject of current.subjects) {
+        const candidate = {
+          ...subject,
+          semester: updated,
+        };
+        const members = subject.members || [];
+        const teacherIds = members
+          .filter((member) => member.user?.role === "TEACHER")
+          .map((member) => member.userId);
+        const studentIds = members
+          .filter((member) => member.user?.role === "STUDENT")
+          .map((member) => member.userId);
+
+        for (const teacherId of teacherIds) {
+          await assertTeacherScheduleAvailable(tx, teacherId, candidate, subject.id);
+        }
+        await assertStudentScheduleAvailable(tx, studentIds, candidate, subject.id);
+        await assertRoomScheduleAvailable(tx, candidate, subject.id);
+      }
+    }
+
+    return updated;
+  }, { maxWait: 10_000, timeout: 30_000 });
 };
+
+export const updateSemester = createSemesterUpdater();
 
 export const deleteSemester = async (id) => {
   const semester = await repo.findSemesterWithSubjects(id);
@@ -361,6 +416,17 @@ export const createStudentScheduleImporter = ({ database = prisma, findSemester 
         tx,
         [...group.studentIds],
         { ...subjectData, weekRanges, semester: currentSemester },
+        subject?.id,
+      );
+      await assertRoomScheduleAvailable(
+        tx,
+        { ...subjectData, weekRanges, semester: currentSemester },
+        subject?.id,
+      );
+      await assertStudentSubjectCodeAvailable(
+        tx,
+        [...group.studentIds],
+        { semesterId, subjectCode: group.subjectCode },
         subject?.id,
       );
       const classroom = await ensureScheduleClass(tx, semesterId,

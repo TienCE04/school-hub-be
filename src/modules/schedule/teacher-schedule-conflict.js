@@ -110,3 +110,86 @@ export const assertStudentScheduleAvailable = async (tx, studentIds = [], candid
   if (!conflict) return;
   throw formatConflictError("Sinh viên", conflict);
 };
+
+const UNASSIGNED_ROOM_LOCATIONS = new Set([
+  "",
+  "chưa có phòng",
+  "chua co phong",
+  "online",
+  "tbd",
+  "n/a",
+]);
+
+export const normalizeRoomLocation = (location) => {
+  const trimmed = String(location ?? "").trim().replace(/\s+/g, " ");
+  if (UNASSIGNED_ROOM_LOCATIONS.has(trimmed.toLowerCase())) return null;
+  return trimmed;
+};
+
+export const assertRoomScheduleAvailable = async (tx, candidate = null, excludeSubjectId = null) => {
+  const room = normalizeRoomLocation(candidate?.location);
+  if (!room) return;
+  if (!candidate?.startDate || !candidate?.startTime || !candidate?.endTime || !candidate?.semester) return;
+  if (typeof tx?.subject?.findMany !== "function") return;
+
+  await lockSubjectSchedule(tx);
+  const subjects = await tx.subject.findMany({
+    where: {
+      ...(excludeSubjectId == null ? {} : { id: { not: excludeSubjectId } }),
+      ...buildSemesterOverlapFilter(candidate),
+      location: { equals: room, mode: "insensitive" },
+    },
+    orderBy: { id: "asc" },
+    select: {
+      id: true, subjectCode: true, classCode: true, location: true,
+      startDate: true, startTime: true, endTime: true, weekRanges: true,
+      semester: { select: { startDate: true, endDate: true, weekRanges: true } },
+    },
+  });
+  if (!subjects || subjects.length === 0) return;
+
+  const sameRoomSubjects = subjects.filter(
+    (subject) => normalizeRoomLocation(subject.location)?.toLowerCase() === room.toLowerCase(),
+  );
+  if (sameRoomSubjects.length === 0) return;
+
+  const conflict = findTeacherLessonConflict(candidate, sameRoomSubjects);
+  if (!conflict) return;
+  throw formatConflictError(`Phòng học ${room}`, conflict);
+};
+
+export const assertStudentSubjectCodeAvailable = async (
+  tx,
+  studentIds = [],
+  { semesterId, subjectCode } = {},
+  excludeSubjectId = null,
+) => {
+  const uniqueIds = [...new Set((studentIds || []).filter((id) => id != null))];
+  const normalizedCode = String(subjectCode ?? "").trim();
+  if (uniqueIds.length === 0 || !normalizedCode || semesterId == null) return;
+  if (typeof tx?.subject?.findMany !== "function") return;
+
+  await lockSubjectSchedule(tx);
+  const userFilter = uniqueIds.length === 1 ? uniqueIds[0] : { in: uniqueIds };
+  const subjects = await tx.subject.findMany({
+    where: {
+      semesterId,
+      subjectCode: { equals: normalizedCode, mode: "insensitive" },
+      ...(excludeSubjectId == null ? {} : { id: { not: excludeSubjectId } }),
+      members: { some: { userId: userFilter } },
+    },
+    orderBy: { id: "asc" },
+    select: { id: true, semesterId: true, subjectCode: true, classCode: true },
+  });
+  if (!subjects || subjects.length === 0) return;
+
+  const duplicate = subjects.find(
+    (subject) =>
+      (subject.semesterId == null || subject.semesterId === semesterId)
+      && String(subject.subjectCode ?? "").trim().toLowerCase() === normalizedCode.toLowerCase(),
+  );
+  if (!duplicate) return;
+  throw new Error(
+    `Sinh viên đã đăng ký môn ${duplicate.subjectCode} ở lớp khác (${duplicate.classCode}) trong học kỳ này`,
+  );
+};
