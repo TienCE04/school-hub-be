@@ -13,6 +13,7 @@ import {
   issueFaceChallenge, normalizeEmbedding, parseId, toIso,
 } from "../checkin/attendance.checkin.shared.js";
 
+// Tạo phản hồi cho trường hợp chưa khớp ngưỡng nhưng vẫn còn lượt thử lại (cấp challenge mới cho client)
 const pendingFaceResult = (attemptId, completedCaptures, faceChallenge, retryLimits, faceMetrics = null) => ({
   faceMetrics,
   attemptId,
@@ -27,6 +28,11 @@ const pendingFaceResult = (attemptId, completedCaptures, faceChallenge, retryLim
   maxFaceCaptures: retryLimits.maxCaptures,
 });
 
+// Service xác minh khuôn mặt cho một attempt:
+// 1. Khóa attempt (FOR UPDATE) trong transaction để chống gửi trùng đồng thời.
+// 2. Xác thực BLE đã qua, hồ sơ khuôn mặt còn hiệu lực, model khớp và tiêu thụ face challenge dùng 1 lần.
+// 3. Giải mã các mẫu đã lưu, tính cosine similarity lớn nhất so với ngưỡng và quyết định chốt/thử lại/chờ duyệt.
+// 4. Upload ảnh minh chứng lên Cloudinary (nếu bật) tách ra ngoài transaction để không giữ kết nối DB.
 export const createFaceEvidenceService = ({
   database = prisma,
   decodeEmbedding = decryptFaceEmbedding,
@@ -54,6 +60,7 @@ async (studentId, rawAttemptId, body = {}) => {
     throw badRequest("qualityScore must be between 0 and 1");
   }
 
+  // Chọn giới hạn số lượt thử lại: chế độ CAPTURE ưu tiên faceManualMaxAttempts nếu có cấu hình
   const remoteConfig = await getRemoteConfig();
   const isCaptureModeRequest = completedChallengeType === "CAPTURE";
   const manualMaxAttempts = isCaptureModeRequest && Number.isInteger(remoteConfig?.faceManualMaxAttempts)
@@ -187,6 +194,7 @@ async (studentId, rawAttemptId, body = {}) => {
       session.config?.faceSimilarityThreshold ?? remoteConfig?.faceSimilarityThreshold,
     );
 
+    // Tiêu thụ challenge nguyên tử (chỉ 1 request thành công nếu client gửi trùng đồng thời)
     const consumed = await tx.attendanceSessionChallenge.updateMany({
       where: { id: challenge.id, consumedAt: null, expiresAt: { gt: now } },
       data: { consumedAt: now },
@@ -223,6 +231,7 @@ async (studentId, rawAttemptId, body = {}) => {
       reasonCode = "LIVENESS_FAILED";
       errorMessage = "Liveness challenge chưa đạt";
     } else {
+      // Giải mã từng vector mẫu trong hồ sơ và lấy điểm tương đồng cosine lớn nhất
       let maxScore = -Infinity;
       for (const sample of faceProfile.samples) {
         const score = cosineSimilarity(probeEmbedding, decodeEmbedding(sample.embedding));
@@ -384,6 +393,7 @@ async (studentId, rawAttemptId, body = {}) => {
 
 export const submitFaceEvidence = createFaceEvidenceService();
 
+// Upload ảnh minh chứng riêng sau khi lượt xác minh đã chốt (3 pha: kiểm tra nhanh → upload Cloudinary ngoài DB → lưu URL chống ghi đè)
 export const createFaceEvidenceImageService = ({
   database = prisma,
   getRemoteConfig = getAttendanceRemoteConfig,

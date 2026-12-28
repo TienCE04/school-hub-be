@@ -165,8 +165,8 @@ export const getAttendanceRecordEvidenceImage = async (req, res) => {
 
 const handleRecordStatusChange = (action) => handle(async (req) => {
   const result = await action(req.user, req.params.recordId, req.body);
-  await notifyAttendanceStatusUpdated(result, req.user);
-  await notifyAttendanceRecordsChanged({ recordId: req.params.recordId });
+  void notifyAttendanceStatusUpdated(result, req.user);
+  void notifyAttendanceRecordsChanged({ recordId: req.params.recordId });
   return result;
 });
 

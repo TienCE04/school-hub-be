@@ -1,8 +1,10 @@
 import crypto from "node:crypto";
 
+// Thuật toán mã hóa xác thực AES-256-GCM dùng để bảo vệ vector khuôn mặt lưu trong DB
 const ALGORITHM = "aes-256-gcm";
 const ENVELOPE_ALGORITHM = "A256GCM";
 
+// Đọc và kiểm tra khóa bí mật 32 byte (256-bit) từ biến môi trường
 const getEncryptionKey = () => {
   const encoded = process.env.ATTENDANCE_FACE_ENCRYPTION_KEY_BASE64;
   if (!encoded) {
@@ -22,6 +24,7 @@ const getEncryptionKey = () => {
   return key;
 };
 
+// Mã hóa vector đặc trưng khuôn mặt bằng AES-256-GCM kèm IV 12 byte ngẫu nhiên và authTag chống giả mạo
 export const encryptFaceEmbedding = (embedding) => {
   const key = getEncryptionKey();
   const iv = crypto.randomBytes(12);
@@ -40,6 +43,7 @@ export const encryptFaceEmbedding = (embedding) => {
   };
 };
 
+// Giải mã phong bì AES-256-GCM về lại mảng số thực embedding và xác thực tính toàn vẹn qua authTag
 export const decryptFaceEmbedding = (envelope) => {
   const key = getEncryptionKey();
   if (!envelope || envelope.algorithm !== ENVELOPE_ALGORITHM || envelope.keyVersion !== "v1") {

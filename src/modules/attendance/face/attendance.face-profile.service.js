@@ -165,6 +165,7 @@ export const getStudentSessionDetail = async (studentId, rawSessionId) => {
   };
 };
 
+// Ghi nhận sự đồng ý xử lý dữ liệu sinh trắc học theo phiên bản (consentVersion) trước khi đăng ký khuôn mặt
 export const recordFaceConsent = async (studentId, body = {}) => {
   const consentVersion = String(body.consentVersion || "").trim();
   const purposes = body.purposes;
@@ -228,6 +229,8 @@ export const recordFaceConsent = async (studentId, body = {}) => {
   };
 };
 
+// Lưu hồ sơ khuôn mặt mới (replaceExisting=false) hoặc thay thế hồ sơ đang hoạt động (replaceExisting=true).
+// Hỗ trợ 3 kiểu đăng ký: PROFILE_AVATAR (1 ảnh đại diện), CAMERA_1_FRONT (1 ảnh thẳng), CAMERA_3_POSE (FRONT/LEFT/RIGHT + tùy chọn EXTRA).
 const saveFaceEnrollment = async (studentId, body = {}, replaceExisting = false) => {
   const consentVersion = replaceExisting ? String(body.consentVersion || "").trim() : null;
   if (replaceExisting && (!consentVersion || consentVersion.length > 40
@@ -270,6 +273,7 @@ const saveFaceEnrollment = async (studentId, body = {}, replaceExisting = false)
     };
   });
 
+  // Kiểm tra tính hợp lệ của tổ hợp góc chụp và đồng nhất modelName/modelVersion/dimension giữa các mẫu
   const sampleTypes = normalized.map((sample) => sample.sampleType);
   const isAvatarEnrollment = sampleTypes.length === 1 && sampleTypes[0] === PROFILE_AVATAR_SAMPLE_TYPE;
   const isSingleFrontEnrollment = sampleTypes.length === 1 && sampleTypes[0] === SINGLE_FRONT_SAMPLE_TYPE;
@@ -301,6 +305,7 @@ const saveFaceEnrollment = async (studentId, body = {}, replaceExisting = false)
     now.getTime() + getRetentionDays(remoteConfig.faceRetentionDays) * 24 * 60 * 60 * 1000,
   );
 
+  // Thực thi trong transaction: mã hóa AES-256-GCM từng vector, thay thế toàn bộ mẫu cũ và ghi audit log
   const enrollment = await prisma.$transaction(async (tx) => {
     const current = await tx.faceProfile.findUnique({
       where: { userId: studentId },
@@ -415,6 +420,7 @@ const saveFaceEnrollment = async (studentId, body = {}, replaceExisting = false)
 export const enrollFaceProfile = (studentId, body = {}) => saveFaceEnrollment(studentId, body);
 export const reenrollFaceProfile = (studentId, body = {}) => saveFaceEnrollment(studentId, body, true);
 
+// Thu hồi đồng ý sinh trắc học: xóa ngay toàn bộ vector mẫu đã lưu và chuyển trạng thái hồ sơ sang SUSPENDED
 export const revokeFaceConsent = async (studentId) => {
   const now = new Date();
   const result = await prisma.$transaction(async (tx) => {

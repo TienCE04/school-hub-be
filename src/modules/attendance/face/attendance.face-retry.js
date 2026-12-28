@@ -1,7 +1,9 @@
+// Cấu hình thử lại mặc định: 5 ảnh/vòng × 2 vòng tự động + 1 ảnh chụp thủ công cuối = 11 lượt tối đa
 export const FACE_CAPTURES_PER_ROUND = 5;
 export const FACE_AUTOMATIC_ROUNDS = 2;
 export const FACE_MAX_CAPTURES = FACE_CAPTURES_PER_ROUND * FACE_AUTOMATIC_ROUNDS + 1;
 
+// Tính giới hạn số lượt chụp tự động, số vòng và tổng lượt tối đa dựa trên remote config
 export const getFaceRetryLimits = ({
   autoCaptureCount = null,
   capturesPerRound = FACE_CAPTURES_PER_ROUND,
@@ -35,6 +37,11 @@ export const getFaceRetryLimits = ({
   };
 };
 
+// Xác định bước tiếp theo sau mỗi lần không khớp:
+// - null: đã hết lượt (chốt REVIEW hoặc REJECTED)
+// - MANUAL_FACE_FINAL: lượt cuối cùng yêu cầu sinh viên bấm chụp thủ công
+// - RETRY_FACE_ROUND: hết 1 vòng tự động, tạm dừng và cấp động tác mới cho vòng sau
+// - RETRY_FACE: tiếp tục chụp tự động trong cùng vòng hiện tại
 export const getFaceRetryStep = (completedCaptures, limits = {}) => {
   const { capturesPerRound, maxCaptures } = getFaceRetryLimits(limits);
   if (completedCaptures >= maxCaptures) return null;
